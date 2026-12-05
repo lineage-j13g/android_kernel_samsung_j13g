@@ -166,3 +166,4 @@ obj-$(CONFIG_RAS)		+= ras/
 obj-$(CONFIG_THUNDERBOLT)	+= thunderbolt/
 obj-$(CONFIG_BATTERY_SAMSUNG)	+= battery/
 obj-$(CONFIG_SPRD_CPU_DYNAMIC_HOTPLUG)	+= cpuhotplug/
+obj-$(CONFIG_SENSORS)		+= sensor/

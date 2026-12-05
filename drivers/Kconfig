@@ -72,6 +72,10 @@ source "drivers/battery/Kconfig"
 
 source "drivers/cpuhotplug/Kconfig"
 
+source "drivers/sensor/Kconfig"
+
+source "drivers/gpu/mali400/Kconfig"
+
 source "drivers/hwmon/Kconfig"
 
 source "drivers/thermal/Kconfig"
