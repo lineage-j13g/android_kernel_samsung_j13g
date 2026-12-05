@@ -2280,6 +2280,7 @@ static int32_t sprdfb_dispc_refresh_logo(struct sprdfb_device *dev)
 int32_t sprdfb_dispc_logo_proc(struct sprdfb_device *dev)
 {
 	uint32_t logo_src_v = 0;
+	bool logo_src_linear;
 	uint32_t logo_dst_v = 0;
 	uint32_t logo_dst_p = 0;
 	uint32_t logo_size = 0;
@@ -2320,7 +2321,16 @@ int32_t sprdfb_dispc_logo_proc(struct sprdfb_device *dev)
 
 	logo_dst_v = dev->logo_buffer_addr_v;
 	logo_dst_p = __pa(dev->logo_buffer_addr_v);
-	logo_src_v = (uint32_t)ioremap(lcd_base_from_uboot, logo_size);
+	/*
+	 * The bootloader's frame is in the /memreserve/d FB carve-out, i.e.
+	 * linear-mapped lowmem, which 3.18 ARM refuses to ioremap().  It is only
+	 * read once here, so use the linear mapping when we can.
+	 */
+	logo_src_linear = pfn_valid(__phys_to_pfn(lcd_base_from_uboot));
+	if (logo_src_linear)
+		logo_src_v = (uint32_t)phys_to_virt(lcd_base_from_uboot);
+	else
+		logo_src_v = (uint32_t)ioremap(lcd_base_from_uboot, logo_size);
 	if (!logo_src_v || !logo_dst_v) {
 		pr_err("%s, unable to map logo virt(s:0x%08x, d:0x%08x)\n",
 			__func__, logo_src_v, logo_dst_v);
@@ -2331,7 +2341,8 @@ int32_t sprdfb_dispc_logo_proc(struct sprdfb_device *dev)
 
 	dma_sync_single_for_device(dev->of_dev, logo_dst_p,
 			logo_size, DMA_TO_DEVICE);
-	iounmap((void *)logo_src_v);
+	if (!logo_src_linear)
+		iounmap((void *)logo_src_v);
 	dispc_write(logo_dst_p, DISPC_OSD_BASE_ADDR);
 	sprdfb_dispc_refresh_logo(dev);
 
