@@ -10,6 +10,7 @@ config DCACHE_WORD_ACCESS
 
 if BLOCK
 
+source "fs/exfat/Kconfig"
 source "fs/ext2/Kconfig"
 source "fs/ext3/Kconfig"
 source "fs/ext4/Kconfig"
