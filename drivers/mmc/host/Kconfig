@@ -68,6 +68,15 @@ config MMC_SDHCI_BIG_ENDIAN_32BIT_BYTE_SWAPPER
 
 	  This is the case for the Freescale eSDHC and Nintendo Wii SDHCI.
 
+# Spreadtrum/j13g BSP import
+config MMC_SDHCI_SPRD
+	bool "Spreadtrum SD Host Controller support"
+	depends on MMC_SDHCI && ARCH_SC && OF
+	help
+	  Spreadtrum's SDHCI host (eMMC, SD and SDIO Wi-Fi on sc8830/scx35).
+	  Uses the vendor fork of the sdhci core in place of sdhci.c, so no
+	  other SDHCI host drivers can be built at the same time.
+
 config MMC_SDHCI_PCI
 	tristate "SDHCI support on PCI bus"
 	depends on MMC_SDHCI && PCI

@@ -1,7 +1,7 @@
 #ifndef __SPRD_SDHCI_H__
 #define __SPRD_SDHCI_H__
 
-#include <linux/mmc/sdhci.h>
+/* struct sdhci_host: private vendor copy in drivers/mmc/host/sprd */
 #include <linux/mmc/mmc.h>
 #include <linux/mmc/host.h>
 #include <linux/mmc/card.h>
