@@ -16,6 +16,7 @@
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/clk.h>
+#include <linux/clk-provider.h>
 #include <linux/gpio.h>
 #include <linux/platform_device.h>
 #include <linux/dma-mapping.h>
@@ -761,15 +762,28 @@ static int sprd_sdhci_host_get_clock(struct platform_device *pdev, struct sdhci_
 #endif
 }
 
+/*
+ * Runtime PM may already have gated the clocks (probe error paths), and the
+ * 3.18 clk core WARNs on unbalanced disable/unprepare, so only drop what is
+ * still held.
+ */
+static void sprd_sdhci_clk_release(struct clk *clk)
+{
+	if (__clk_is_enabled(clk))
+		clk_disable(clk);
+	if (__clk_is_prepared(clk))
+		clk_unprepare(clk);
+}
+
 static void sprd_sdhci_host_put_clock(struct platform_device *pdev, struct sdhci_host *host) {
 	struct sprd_sdhci_host *sprd_host = SDHCI_HOST_TO_SPRD_HOST(host);
 	if(!IS_ERR_OR_NULL(sprd_host->clk)) {
-		clk_disable_unprepare(sprd_host->clk);
+		sprd_sdhci_clk_release(sprd_host->clk);
 		clk_put(sprd_host->clk);
 		sprd_host->clk = 0;
 	}
 	if(!IS_ERR_OR_NULL(sprd_host->clk_parent)) {
-		clk_disable_unprepare(sprd_host->clk_parent);
+		sprd_sdhci_clk_release(sprd_host->clk_parent);
 		clk_put(sprd_host->clk_parent);
 		sprd_host->clk_parent = 0;
 	}

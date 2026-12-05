@@ -2683,6 +2683,8 @@ LOCAL int __init create_instance(struct platform_device *pdev)
 		goto unreg_dev;
 	*vfd = sprd_v4l2_template;
 	vfd->debug = debug;
+	/* 3.11+: video_register_device() requires the owning v4l2_device */
+	vfd->v4l2_dev = &dev->v4l2_dev;
 //	vfd->lock = &dev->lock;
 	ret = video_register_device(vfd, VFL_TYPE_GRABBER, video_nr);
 	if (ret < 0)
