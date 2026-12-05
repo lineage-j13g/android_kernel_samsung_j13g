@@ -270,6 +270,18 @@ err2:
 
 void ion_buffer_destroy(struct ion_buffer *buffer)
 {
+#ifdef CONFIG_SPRD_IOMMU
+	int i;
+
+	/* drop any GSP/MM IOMMU mappings before the backing memory goes */
+	for (i = 0; i < IOMMU_MAX; i++) {
+		if (buffer->iomap_cnt[i] > 0) {
+			buffer->iomap_cnt[i] = 0;
+			sprd_iova_unmap(i, buffer->iova[i], buffer);
+			sprd_iova_free(i, buffer->iova[i], buffer->size);
+		}
+	}
+#endif
 	if (WARN_ON(buffer->kmap_cnt > 0))
 		buffer->heap->ops->unmap_kernel(buffer->heap, buffer);
 	buffer->heap->ops->unmap_dma(buffer->heap, buffer);
@@ -699,6 +711,56 @@ void ion_unmap_kernel(struct ion_client *client, struct ion_handle *handle)
 	mutex_unlock(&client->lock);
 }
 EXPORT_SYMBOL(ion_unmap_kernel);
+
+#ifdef CONFIG_SPRD_IOMMU
+/* Spreadtrum extension (from the sc8830 3.10 BSP): map a buffer into one
+ * of the multimedia IOMMU domains (IOMMU_GSP / IOMMU_MM). */
+static int ion_do_iommu(struct ion_client *client, struct ion_handle *handle,
+			int domain_no, unsigned long *ptr_iova, bool map)
+{
+	struct ion_buffer *buffer;
+	int ret;
+
+	if (domain_no < 0 || domain_no >= IOMMU_MAX)
+		return -EINVAL;
+
+	mutex_lock(&client->lock);
+	if (!ion_handle_validate(client, handle)) {
+		pr_err("%s: invalid handle passed.\n", __func__);
+		mutex_unlock(&client->lock);
+		return -EINVAL;
+	}
+	buffer = handle->buffer;
+	if (!buffer->heap->ops->map_iommu || !buffer->heap->ops->unmap_iommu) {
+		pr_err("%s: iommu mapping not implemented by heap %s.\n",
+		       __func__, buffer->heap->name);
+		mutex_unlock(&client->lock);
+		return -ENODEV;
+	}
+	mutex_lock(&buffer->lock);
+	if (map)
+		ret = buffer->heap->ops->map_iommu(buffer, domain_no, ptr_iova);
+	else
+		ret = buffer->heap->ops->unmap_iommu(buffer, domain_no);
+	mutex_unlock(&buffer->lock);
+	mutex_unlock(&client->lock);
+	return ret;
+}
+
+int ion_map_iommu(struct ion_client *client, struct ion_handle *handle,
+		  int domain_no, unsigned long *ptr_iova)
+{
+	return ion_do_iommu(client, handle, domain_no, ptr_iova, true);
+}
+EXPORT_SYMBOL(ion_map_iommu);
+
+int ion_unmap_iommu(struct ion_client *client, struct ion_handle *handle,
+		    int domain_no)
+{
+	return ion_do_iommu(client, handle, domain_no, NULL, false);
+}
+EXPORT_SYMBOL(ion_unmap_iommu);
+#endif
 
 static int ion_debug_client_show(struct seq_file *s, void *unused)
 {

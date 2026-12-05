@@ -40,3 +40,11 @@ config ION_POOL_CACHE_POLICY
 	help
 	  Choose this option if need to explicity set cache policy of the
 	  pages in the page pool.
+
+config ION_SPRD
+	tristate "Ion for SPRD"
+	depends on ION && ARCH_SC
+	help
+	  Spreadtrum ION heaps (system, carveout "mm"/"overlay", CMA) and
+	  the sprd_fence helper used by the HWComposer, imported from the
+	  sc8830 3.10 BSP.

@@ -24,6 +24,8 @@ source "drivers/gpu/ipu-v3/Kconfig"
 
 menu "Direct Rendering Manager"
 source "drivers/gpu/drm/Kconfig"
+
+source "drivers/gpu/sprd_iommu/Kconfig"
 endmenu
 
 menu "Frame buffer Devices"

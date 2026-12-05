@@ -174,6 +174,13 @@ void *ion_map_kernel(struct ion_client *client, struct ion_handle *handle);
  */
 void ion_unmap_kernel(struct ion_client *client, struct ion_handle *handle);
 
+#ifdef CONFIG_SPRD_IOMMU
+int ion_map_iommu(struct ion_client *client, struct ion_handle *handle,
+		  int domain_no, unsigned long *ptr_iova);
+int ion_unmap_iommu(struct ion_client *client, struct ion_handle *handle,
+		    int domain_no);
+#endif
+
 /**
  * ion_share_dma_buf() - share buffer as dma-buf
  * @client:	the client

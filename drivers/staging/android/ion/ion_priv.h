@@ -32,6 +32,10 @@
 
 #include "ion.h"
 
+#ifdef CONFIG_SPRD_IOMMU
+#include <linux/sprd_iommu.h>
+#endif
+
 struct ion_buffer *ion_handle_buffer(struct ion_handle *handle);
 
 /**
@@ -87,6 +91,11 @@ struct ion_buffer {
 	int handle_count;
 	char task_comm[TASK_COMM_LEN];
 	pid_t pid;
+#ifdef CONFIG_SPRD_IOMMU
+	/* Spreadtrum GSP/MM IOMMU mappings, see ion_map_iommu() */
+	int iomap_cnt[IOMMU_MAX];
+	unsigned long iova[IOMMU_MAX];
+#endif
 };
 void ion_buffer_destroy(struct ion_buffer *buffer);
 
@@ -124,6 +133,11 @@ struct ion_heap_ops {
 	int (*map_user)(struct ion_heap *mapper, struct ion_buffer *buffer,
 			struct vm_area_struct *vma);
 	int (*shrink)(struct ion_heap *heap, gfp_t gfp_mask, int nr_to_scan);
+#ifdef CONFIG_SPRD_IOMMU
+	int (*map_iommu)(struct ion_buffer *buffer, int domain_num,
+			 unsigned long *ptr_iova);
+	int (*unmap_iommu)(struct ion_buffer *buffer, int domain_num);
+#endif
 };
 
 /**
