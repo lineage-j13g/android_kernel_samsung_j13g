@@ -164,3 +164,5 @@ obj-$(CONFIG_POWERCAP)		+= powercap/
 obj-$(CONFIG_MCB)		+= mcb/
 obj-$(CONFIG_RAS)		+= ras/
 obj-$(CONFIG_THUNDERBOLT)	+= thunderbolt/
+obj-$(CONFIG_BATTERY_SAMSUNG)	+= battery/
+obj-$(CONFIG_SPRD_CPU_DYNAMIC_HOTPLUG)	+= cpuhotplug/

@@ -399,4 +399,41 @@ config USB_DUMMY_HCD
 # NOTE:  Please keep dummy_hcd LAST so that "real hardware" appears
 # first and will be selected by default.
 
+# Spreadtrum/j13g BSP import (vendor Synopsys dwc_otg 2.9x driver)
+config USB_GADGET_SPRD_DWC
+	bool "SPREADTRUM USB2.0 Controller (vendor dwc_otg)"
+	depends on ARCH_SC
+	help
+	   Spreadtrum's integrated high speed USB 2.0 device controller
+	   (Synopsys DWC OTG core), using the vendor dwc_otg driver with the
+	   Spreadtrum PHY tuning in usb_hw.c.
+
+config USB_SPRD_DWC
+	tristate
+	depends on USB_GADGET_SPRD_DWC
+	default USB_GADGET
+
+config USB_CORE_IP_293A
+	bool "usb core ip version (synopsys 2.93a)"
+	depends on USB_GADGET_SPRD_DWC
+	help
+	   the new ip version 293a, should write 0 to softdiscon bit.
+
+config SPRD_USB_DEVICE_ONLY
+	bool "Spreadtrum USB: device mode only (no OTG host)"
+	depends on USB_GADGET_SPRD_DWC
+	help
+	   the chip can only support device mode, do not support otg.
+
+config SHARK_PAD_HW_V102
+	bool "usb pad hardware version"
+	depends on USB_GADGET_SPRD_DWC
+
+config USB_INTERRUPT_BY_MUIC
+	bool "VBUS interrupt from MUIC"
+	depends on USB_GADGET_SPRD_DWC
+	help
+	  Take cable attach/detach from the MUIC notifier instead of the
+	  VBUS EIC.
+
 endmenu

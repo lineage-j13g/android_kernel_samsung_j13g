@@ -508,4 +508,23 @@ config LEDS_VERSATILE
 comment "LED Triggers"
 source "drivers/leds/trigger/Kconfig"
 
+
+# Spreadtrum/Samsung j13g BSP import
+config FLASHLIGHT
+	bool "Flashlight Support"
+	help
+	  This option enables the led sysfs class in /sys/class/flashlight.
+
+config RT_FLASH_LED
+	tristate "Richtek flash LED driver support"
+	depends on FLASHLIGHT
+	help
+	  Say Y here to enable Richtek's flash LED driver HAL architecture
+
+config FLED_SM5701
+	tristate "SiliconMitus SM5701 flash LED driver"
+	depends on MFD_SM5701
+	help
+	  A driver for SiliconMitus SM5701 flash LED
+
 endif # NEW_LEDS

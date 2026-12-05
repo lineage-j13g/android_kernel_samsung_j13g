@@ -177,3 +177,5 @@ obj-$(CONFIG_MFD_HI6421_PMIC)	+= hi6421-pmic-core.o
 
 intel-soc-pmic-objs		:= intel_soc_pmic_core.o intel_soc_pmic_crc.o
 obj-$(CONFIG_INTEL_SOC_PMIC)	+= intel-soc-pmic.o
+obj-$(CONFIG_MFD_SM5504) 	+= sm5504.o
+obj-$(CONFIG_MFD_SM5701) 	+= sm5701_core.o sm5701_irq.o

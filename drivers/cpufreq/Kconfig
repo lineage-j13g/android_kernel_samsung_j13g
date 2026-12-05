@@ -345,4 +345,12 @@ config SH_CPU_FREQ
 endmenu
 
 endif
+
+# Spreadtrum/Samsung j13g BSP import
+config CPU_FREQ_LIMIT
+	bool "CPU frequency limit API"
+	default n
+	help
+	  This driver supports API to limit CPU frequency.
+
 endmenu

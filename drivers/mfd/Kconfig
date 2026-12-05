@@ -1356,4 +1356,25 @@ config MFD_VEXPRESS_SYSREG
 	  on the ARM Ltd. Versatile Express board.
 
 endmenu
+
+# Spreadtrum/Samsung j13g BSP import
+config MFD_SM5504
+        tristate "Silicon Mutes SM5504 MUIC"
+        depends on I2C
+        select MFD_CORE
+        default n
+        help
+          Support SM5504 MUIC
+
+
+# Spreadtrum/Samsung j13g BSP import
+config MFD_SM5701
+	tristate "Support for SiliconMitus SM5701 I/F PMIC"
+	depends on I2C
+	select MFD_CORE
+	default n
+	help
+	  If you say yes to this option, support will be included for the
+	  SM5701 I/F PMIC chip.
+
 endif

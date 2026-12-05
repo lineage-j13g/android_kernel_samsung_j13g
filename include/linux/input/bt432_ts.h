@@ -36,6 +36,8 @@
 				__func__, __LINE__, ## args); \
 	} while (0);
 
+struct bt432_ts_info;	/* forward decl: used in tsp_power() prototype */
+
 struct bt432_ts_platform_data {
 	u32	gpio_int;
 	u32	gpio_ldo_en;
