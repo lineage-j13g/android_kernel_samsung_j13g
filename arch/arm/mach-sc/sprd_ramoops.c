@@ -2,9 +2,11 @@
  * j13g / scx35 (DT boot) RAM oops & console buffer for UART-less debugging.
  *
  * android-3.18's ramoops has no device-tree binding, so register the
- * "ramoops" platform device from machine code.  The region is removed from
- * the linear map in .reserve so persistent_ram maps it with ioremap() and
- * never aliases it as cacheable normal memory.
+ * "ramoops" platform device from machine code.  The region is only
+ * memblock_reserve()d: persistent_ram then vmap()s the pages itself.
+ * Do NOT memblock_remove() it: ARM maps lowmem with 2MB PMD pairs, and a
+ * hole that is not 2MB aligned makes map_lowmem() hit BUG() in
+ * early_pte_alloc() (found by booting this kernel in QEMU -M j13g).
  *
  * Default placement: inside the hole the stock j13g DTS leaves between the
  * framebuffer carve-out (0x9effc000 + 0x465000 = 0x9f461000) and the ION
@@ -57,7 +59,7 @@ void __init sprd_ramoops_reserve(void)
 		       (unsigned long long)base, (unsigned long long)size);
 		return;
 	}
-	memblock_remove(base, size);
+	memblock_reserve(base, size);
 	sprd_ramoops_ok = true;
 }
 
