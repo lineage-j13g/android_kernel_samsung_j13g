@@ -747,6 +747,35 @@ config BT_BCM4334
 	  Adds BCM4334 RFKILL driver for Broadcom BCM4334 chipset	  
 #endif
 
+config SPRD_RAMOOPS
+	bool "Register a ramoops (pstore) region for DT boards"
+	depends on MACH_SCX35_DT && PSTORE_RAM
+	default y
+	help
+	  Reserve a fixed DRAM window and register the "ramoops" device so
+	  the previous boot's console and panic logs survive a warm reboot
+	  in /sys/fs/pstore.  Useful for bring-up without a UART cable.
+
+config SPRD_RAMOOPS_BASE
+	hex "ramoops physical base"
+	depends on SPRD_RAMOOPS
+	default 0x9f500000 if MACH_J13G
+	default 0x9f500000
+
+config SPRD_RAMOOPS_SIZE
+	hex "ramoops size"
+	depends on SPRD_RAMOOPS
+	default 0x80000
+
+config SPRD_BRINGUP_BUZZ
+	bool "Vibrator checkpoints during boot (bring-up aid)"
+	depends on SC_INTERNAL_ADI && (ADIE_SC2723 || ADIE_SC2723S)
+	default n
+	help
+	  Pulse the PMIC vibrator once at .init_machine and twice at
+	  late_initcall so you can tell how far a kernel gets with no UART
+	  and no display.  Turn off for normal builds.
+
 config SEC_THERMISTOR
 		bool "Sec thermister for SIOP implementation"
 		default y

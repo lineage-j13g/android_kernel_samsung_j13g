@@ -247,4 +247,7 @@
 /* MESON */
 #define PORT_MESON	109
 
+/* Spreadtrum UART (same value as mainline 3.19+; 103 is PORT_LPUART here) */
+#define PORT_SPRD	111
+
 #endif /* _UAPILINUX_SERIAL_CORE_H */

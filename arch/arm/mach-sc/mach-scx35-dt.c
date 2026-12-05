@@ -165,13 +165,19 @@ static void __init sc8830_init_machine(void)
 
 	sci_adc_init((void __iomem *)ADC_BASE);
 	sci_regulator_init();
-#if defined(CONFIG_PSTORE_RAM) && defined(SPRD_ION_BASE_USE_VARIABLE)
+#ifdef CONFIG_SPRD_RAMOOPS
 	{
-		extern void init_pstore_addr_param(void);
-		init_pstore_addr_param();
+		extern void __init sprd_ramoops_register(void);
+		sprd_ramoops_register();
 	}
 #endif
 	of_platform_populate(NULL, of_sprd_default_bus_match_table, of_sprd_default_bus_lookup, NULL);
+#ifdef CONFIG_SPRD_BRINGUP_BUZZ
+	{
+		extern void __init sprd_bringup_buzz_machine(void);
+		sprd_bringup_buzz_machine();
+	}
+#endif
 	sec_class = class_create(THIS_MODULE, "sec");
         if (IS_ERR(sec_class)) {
 		pr_err("Failed to create class(sec)!\n");
@@ -241,9 +247,18 @@ static const char *sprd_boards_compat[] __initdata = {
 };
 extern struct smp_operations sprd_smp_ops;
 
+static void __init sc8830_reserve(void)
+{
+#ifdef CONFIG_SPRD_RAMOOPS
+	extern void __init sprd_ramoops_reserve(void);
+	sprd_ramoops_reserve();
+#endif
+	sci_reserve();
+}
+
 DT_MACHINE_START(SCPHONE, "sc8830")
 	.smp		= smp_ops(sprd_smp_ops),
-	.reserve	= sci_reserve,
+	.reserve	= sc8830_reserve,
 	.map_io		= sci_map_io,
 	.init_early	= sc8830_init_early,
 	.init_irq	= sci_init_irq,

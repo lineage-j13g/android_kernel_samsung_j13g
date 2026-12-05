@@ -1045,4 +1045,13 @@ config SCx200_ACB
 	  This support is also available as a module.  If so, the module
 	  will be called scx200_acb.
 
+
+# Spreadtrum/Samsung j13g BSP import
+config I2C_SPRD
+	tristate "SPRD I2C Driver(polling)"
+	default y
+	help
+	  Say Y here to include support for I2C controller in the
+	  Spreadtrum SC88xx based System-on-Chip devices.
+
 endmenu

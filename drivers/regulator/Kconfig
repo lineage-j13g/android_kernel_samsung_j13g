@@ -725,5 +725,13 @@ config REGULATOR_WM8994
 	  This driver provides support for the voltage regulators on the
 	  WM8994 CODEC.
 
-endif
 
+# Spreadtrum/Samsung j13g BSP import
+config REGULATOR_SC2723
+	tristate "Spreadtrum PMIC SC2723/SC2723S regulator driver"
+	depends on ADIE_SC2723 || ADIE_SC2723S
+	default y
+	help
+	  Say Y here to support the voltage regulators for sc2723/sc2723s
+
+endif
