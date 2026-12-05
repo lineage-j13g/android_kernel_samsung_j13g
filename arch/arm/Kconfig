@@ -329,7 +329,6 @@ config ARCH_MULTIPLATFORM
 	select GENERIC_CLOCKEVENTS
 	select MIGHT_HAVE_PCI
 	select MULTI_IRQ_HANDLER
-	select SPARSE_IRQ
 	select USE_OF
 
 config ARCH_INTEGRATOR
@@ -800,6 +799,22 @@ config ARCH_OMAP1
 	help
 	  Support for older TI OMAP1 (omap7xx, omap15xx or omap16xx)
 
+config ARCH_SC
+	bool "Spreadtrum SoC (sc8830/scx35 family, non-multiplatform)"
+	depends on MMU
+	select ARCH_REQUIRE_GPIOLIB
+	select CLKDEV_LOOKUP
+	select COMMON_CLK
+	select GENERIC_CLOCKEVENTS
+	select HAVE_CLK
+	select MULTI_IRQ_HANDLER
+	select IRQ_DOMAIN
+	select USE_OF
+	help
+	  Support for Spreadtrum SC77xx/SC88xx (scx35, scx30g "t-shark") SoCs.
+	  Kept as a legacy single-platform machine so the vendor <mach/*.h>
+	  headers in arch/arm/mach-sc/include stay on the include path.
+
 endchoice
 
 menu "Multiple platform selection"
@@ -950,6 +965,8 @@ source "arch/arm/mach-realview/Kconfig"
 source "arch/arm/mach-rockchip/Kconfig"
 
 source "arch/arm/mach-sa1100/Kconfig"
+
+source "arch/arm/mach-sc/Kconfig"
 
 source "arch/arm/mach-socfpga/Kconfig"
 
@@ -1520,6 +1537,7 @@ config ARCH_NR_GPIO
 	default 416 if ARCH_SUNXI
 	default 392 if ARCH_U8500
 	default 352 if ARCH_VT8500
+	default 320 if ARCH_SC
 	default 288 if ARCH_ROCKCHIP
 	default 264 if MACH_H4700
 	default 0
