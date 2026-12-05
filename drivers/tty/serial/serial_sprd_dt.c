@@ -766,7 +766,7 @@ static int serial_sprd_probe(struct platform_device *pdev)
 	}
 	if (np) {
 		struct serial_data *plat_local_data;
-		char *local_string;
+		const char *local_string;
 		plat_local_data =
 		    kmalloc(sizeof(struct serial_data), GFP_KERNEL);
 		if (!plat_local_data) {

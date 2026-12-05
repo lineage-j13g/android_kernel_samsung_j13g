@@ -152,3 +152,6 @@ obj-$(CONFIG_FB_SIMPLE)           += simplefb.o
 
 # the test framebuffer is last
 obj-$(CONFIG_FB_VIRTUAL)          += vfb.o
+obj-$(CONFIG_FB_SCX35)		+= sprdfb/
+obj-$(CONFIG_FB_SCX30G)		+= sprdfb/
+obj-$(CONFIG_FB_SCX15)		+= sprdfb/

@@ -442,6 +442,28 @@ config BACKLIGHT_BD6107
 	help
 	  If you have a Rohm BD6107 say Y to enable the backlight driver.
 
+# Spreadtrum/Samsung j13g BSP import
+config BACKLIGHT_KTD2801
+	tristate "Backlight driver for KTD2801"
+	depends on BACKLIGHT_CLASS_DEVICE
+	help
+	  If you have a backlight driven by a KTD2801, say Y here to
+	  enable its driver.
+
 endif # BACKLIGHT_CLASS_DEVICE
+
+#
+# GENERIC PANEL (Samsung gen-panel, used by sprdfb on j13g)
+#
+config LCD_GENERIC
+	bool "GENERIC PANEL support"
+	help
+	  Enable this to be able to choose the drivers for controlling the
+	  TFT-LCD and AMOLED on some platforms. This driver adds support for
+	  easy control of lcd, backlight, mdnie and tuning thru device tree.
+
+if LCD_GENERIC
+source "drivers/video/backlight/gen_panel/Kconfig"
+endif
 
 endif # BACKLIGHT_LCD_SUPPORT
