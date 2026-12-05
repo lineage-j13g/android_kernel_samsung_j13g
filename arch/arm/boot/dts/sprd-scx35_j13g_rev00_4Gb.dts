@@ -8,11 +8,9 @@
  */
 /dts-v1/;
 
-/* memory reserved for SMEM */
-/memreserve/ 0x87800000 0x240000; /* 2MK+256K */
+/* SMEM: see reserved-memory below (no-map, ioremapped by SIPC) */
 
-/* memory reserved for CPW modem */
-/memreserve/ 0x88000000 0x1c00000; /* 28M */
+/* CPW modem: see reserved-memory below (no-map) */
 
 /* memory reserved for fb */
 /memreserve/ 0x9effc000 0x465000; /* 4,608 Kb */
@@ -41,6 +39,29 @@
 		/*i2c_gpio6 = &i2c_gpio6;*/
 		i2c_gpio7 = &i2c_gpio7;
 		/*i2c_gpio8 = &i2c_gpio8;*/
+	};
+
+	/*
+	 * 3.18 port: SIPC/cproc ioremap() the modem shared memory and CP
+	 * image area.  ARM refuses to ioremap() RAM that is in the linear map
+	 * (the 3.10 BSP had disabled that check), so take these out of the
+	 * linear map with no-map.  Bounds are rounded out to 2MB because ARM
+	 * maps lowmem in 2MB PMD pairs and needs holes aligned to that.
+	 */
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		smem_reserved: smem@87800000 {
+			reg = <0x87800000 0x400000>;	/* SMEM 0x240000, rounded */
+			no-map;
+		};
+
+		cp_reserved: cp-modem@88000000 {
+			reg = <0x88000000 0x1c00000>;	/* CPW modem, 28M */
+			no-map;
+		};
 	};
 
 	memory {
