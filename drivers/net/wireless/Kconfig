@@ -284,6 +284,12 @@ source "drivers/net/wireless/mwifiex/Kconfig"
 source "drivers/net/wireless/cw1200/Kconfig"
 source "drivers/net/wireless/rsi/Kconfig"
 
+config WIFI_CONTROL_FUNC
+	bool "Enable WiFi control function abstraction"
+	help
+	  Enables Power/Reset/Carddetect function abstraction (used by bcmdhd
+	  with arch/arm/mach-sc/board-tshark-wifi.c on j13g).
+
 source "drivers/net/wireless/bcmdhd/Kconfig"
 
 endif # WLAN
