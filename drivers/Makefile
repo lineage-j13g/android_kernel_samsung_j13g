@@ -167,3 +167,5 @@ obj-$(CONFIG_THUNDERBOLT)	+= thunderbolt/
 obj-$(CONFIG_BATTERY_SAMSUNG)	+= battery/
 obj-$(CONFIG_SPRD_CPU_DYNAMIC_HOTPLUG)	+= cpuhotplug/
 obj-$(CONFIG_SENSORS)		+= sensor/
+obj-$(CONFIG_SIPC)		+= sipc/
+obj-$(CONFIG_SPRD_IQ)		+= iq/

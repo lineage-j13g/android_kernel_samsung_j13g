@@ -76,6 +76,10 @@ source "drivers/sensor/Kconfig"
 
 source "drivers/gpu/mali400/Kconfig"
 
+source "drivers/sipc/Kconfig"
+
+source "drivers/iq/Kconfig"
+
 source "drivers/hwmon/Kconfig"
 
 source "drivers/thermal/Kconfig"

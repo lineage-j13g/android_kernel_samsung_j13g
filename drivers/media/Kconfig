@@ -209,4 +209,14 @@ source "drivers/media/i2c/Kconfig"
 source "drivers/media/tuners/Kconfig"
 source "drivers/media/dvb-frontends/Kconfig"
 
+source "drivers/media/sprd_gsp/Kconfig"
+# Spreadtrum/j13g BSP import
+config VIDEO_DCAM_SPRD
+	tristate "SPRD DCAM driver"
+	select VIDEOBUF_VMALLOC
+	help
+	  Support digital camera for SPRD
+
+source "drivers/media/sprd_dcam/Kconfig"
+
 endif # MEDIA_SUPPORT

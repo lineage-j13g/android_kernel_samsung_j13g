@@ -1685,6 +1685,26 @@ void mmc_power_off(struct mmc_host *host)
 	mmc_host_clk_release(host);
 }
 
+#ifdef CONFIG_ARCH_SC
+/*
+ * Spreadtrum BSP helper (was in core-sprd.c): let the SDIO Wi-Fi glue in
+ * arch/arm/mach-sc/board-tshark-wifi.c power the slot up/down around
+ * bcmdhd load/unload.
+ */
+void mmc_ctrl_power(struct mmc_host *host, bool onoff)
+{
+	mmc_claim_host(host);
+	if (onoff)
+		mmc_power_up(host, host->ocr_avail);
+	else
+		mmc_power_off(host);
+	/* Wait at least 1 ms according to SD spec */
+	mmc_delay(1);
+	mmc_release_host(host);
+}
+EXPORT_SYMBOL(mmc_ctrl_power);
+#endif
+
 void mmc_power_cycle(struct mmc_host *host, u32 ocr)
 {
 	mmc_power_off(host);

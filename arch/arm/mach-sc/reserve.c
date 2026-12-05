@@ -24,6 +24,8 @@
 
 #include <asm/setup.h>
 
+extern phys_addr_t arm_lowmem_limit;	/* arch/arm/mm/mm.h */
+
 #ifdef CONFIG_SEC_LOG_BUF_NOCACHE
 extern phys_addr_t sec_logbuf_base_addr;
 extern unsigned sec_logbuf_size;
@@ -113,46 +115,46 @@ int __init __sipc_reserve_memblock(void)
 static phys_addr_t s_iq_addr = 0xffffffff;
 int in_iqmode(void);
 
+/*
+ * 3.16+ ARM dropped struct meminfo/membank: walk memblock.memory instead.
+ * Same policy as the BSP: take SPRD_IQ_SIZE from the top of the highest
+ * lowmem bank that has a free, unreserved window, stepping down 1M at a time.
+ */
 int __init __sprd_iq_memblock(void)
 {
-	int i;
-	struct membank bank;
-	bool bfound = false;
-	if(!in_iqmode())
+	struct memblock_region *reg;
+	phys_addr_t found = 0;
+
+	if (!in_iqmode())
 		return -EINVAL;
-	for(i = meminfo.nr_banks; i > 0; i--) {
-		printk("sprd_iq high: %d, start %d, size %d \n", meminfo.bank[i-1].highmem, meminfo.bank[i-1].start,
-			meminfo.bank[i-1].size);
-		if(meminfo.bank[i-1].highmem || meminfo.bank[i-1].size < SPRD_IQ_SIZE)
+
+	for_each_memblock(memory, reg) {
+		phys_addr_t start = reg->base;
+		phys_addr_t end = reg->base + reg->size;
+
+		if (end > arm_lowmem_limit)
+			end = arm_lowmem_limit;		/* lowmem only */
+		if (end <= start || end - start < SPRD_IQ_SIZE)
 			continue;
-		bank.start = meminfo.bank[i-1].start;
-		bank.size = meminfo.bank[i-1].size;
-		while(bank.size - SPRD_IQ_SIZE > 0) {
-			if(memblock_is_region_reserved(bank.start + bank.size - SPRD_IQ_SIZE, SPRD_IQ_SIZE)) {
-				bank.size -= SZ_1M;
-			} else {
-				bfound = true;
+		while (end - start >= SPRD_IQ_SIZE) {
+			if (!memblock_is_region_reserved(end - SPRD_IQ_SIZE,
+							 SPRD_IQ_SIZE)) {
+				found = end - SPRD_IQ_SIZE;	/* keep highest */
 				break;
 			}
+			end -= SZ_1M;
 		}
-		if(bfound)
-			break;
 	}
-	printk("sprd_iq found mem %d \n", bfound ? bank.size : 0);
-	if(bfound) {
-		int err = memblock_reserve(bank.start + bank.size - SPRD_IQ_SIZE, SPRD_IQ_SIZE);
-		if(0 != err)
-		{
-			printk("sprd_iq memblock_reserve err =  %d \n", err);
-			return -ENOMEM;
-		}
-		else {
-			s_iq_addr = bank.start + bank.size - SPRD_IQ_SIZE;
-			return 0;
-		}
-	} else
-		return -ENOMEM;
 
+	if (!found)
+		return -ENOMEM;
+	if (memblock_reserve(found, SPRD_IQ_SIZE)) {
+		pr_err("sprd_iq: memblock_reserve failed\n");
+		return -ENOMEM;
+	}
+	s_iq_addr = found;
+	pr_info("sprd_iq: reserved %uM at %pa\n", SPRD_IQ_SIZE >> 20, &found);
+	return 0;
 }
 
 phys_addr_t sprd_iq_addr(void)
@@ -164,7 +166,6 @@ phys_addr_t sprd_iq_addr(void)
 
 #ifdef SPRD_ION_BASE_USE_VARIABLE
 phys_addr_t sprd_reserve_limit;
-extern phys_addr_t arm_lowmem_limit;
 #endif
 static int dram_cs_num = 0;
 static u32 dram_cs0_size = 0x0;

@@ -267,4 +267,12 @@ depends on ARCH_STI && OF
 source "drivers/thermal/st/Kconfig"
 endmenu
 
+
+# Spreadtrum/Samsung j13g BSP import
+config THERMAL_SC2713S
+	bool "thermal 2713s"
+	depends on THERMAL
+	help
+	  Use the 2713s thermal system.
+
 endif

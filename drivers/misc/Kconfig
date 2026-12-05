@@ -541,6 +541,9 @@ config MEMORY_STATE_TIME
 
 source "drivers/misc/c2port/Kconfig"
 source "drivers/misc/sprd_otp/Kconfig"
+source "drivers/misc/sprd_vsp/Kconfig"
+source "drivers/misc/sprd_jpg/Kconfig"
+source "drivers/misc/sprd_cproc/Kconfig"
 source "drivers/misc/eeprom/Kconfig"
 source "drivers/misc/cb710/Kconfig"
 source "drivers/misc/ti-st/Kconfig"
@@ -553,4 +556,48 @@ source "drivers/misc/mic/Kconfig"
 source "drivers/misc/genwqe/Kconfig"
 source "drivers/misc/echo/Kconfig"
 source "drivers/misc/cxl/Kconfig"
+
+# Spreadtrum/Samsung j13g BSP import
+config BCM_BT_RFKILL
+	bool "BCM BT RFKILL driver support for Bluetooth"
+	depends on RFKILL
+	default n
+	help
+	  This driver adds RFKILL support for Broadcom
+	  Bluetooth. By default it should be set as N.
+	  Say Y here if you want to enable Broadcom
+	  Bluetooth RFKILL.
+
+config BCM_BT_LPM
+	bool "BCM BT Low Power support"
+	default n
+	help
+	  This driver adds Bluetooth low power mode line discipline
+	  support for Broadcom Bluetooth chips. By default it should
+	  be set as N. Say Y if you want to enable Low power mode
+	  functionality.
+	  If not sure, say N.
+
+config SPRD_BOARD_TYPE
+	tristate "sprd board type support"
+	default n
+	help
+	  If you say yes here you get support for get board type
+
+config SPRD_BOARD_TYPE_GPIO
+	tristate "sprd board type support GPIO"
+	depends on SPRD_BOARD_TYPE
+	default n
+	help
+	  If you say yes here you get support for get board type by gpio
+
+config CHECK_SIMSLOT_COUNT
+	bool "Dual/Single sim support"
+
+config CHECK_SIMSLOT_COUNT_GPIO
+	int "Number simslot count gpio"
+	depends on CHECK_SIMSLOT_COUNT
+	help
+		Provides Number of SS/DS detect GPIO value.
+
 endmenu
