@@ -3242,10 +3242,13 @@ int sdhci_add_host(struct sdhci_host *host)
 		(host->flags & SDHCI_USE_ADMA) ? "ADMA" :
 		(host->flags & SDHCI_USE_SDMA) ? "DMA" : "PIO");
 
-	if (strcmp(mmc_hostname(mmc),"mmc2") == NULL){
+#ifdef CONFIG_BCM4343
+	/* the BCM43430 SDIO Wi-Fi sits on the third controller (mmc2) */
+	if (strcmp(mmc_hostname(mmc), "mmc2") == 0) {
 		wlan_set_mmchost(mmc);
 		pr_info("%s: Set wifi mmc controller\n", mmc_hostname(mmc));
 	}
+#endif
 
 	sdhci_enable_card_detection(host);
 
