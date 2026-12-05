@@ -833,6 +833,8 @@ static int dwc_otg_driver_probe(
 			dwc_otg_get_gsnpsid(dwc_otg_device->core_if));
 		dwc_otg_cil_remove(dwc_otg_device->core_if);
 		dwc_free(dwc_otg_device);
+		/* already torn down: keep the fail path from freeing it again */
+		platform_set_drvdata(_dev, NULL);
 		retval = -EINVAL;
 		goto fail;
 	}
@@ -842,6 +844,7 @@ static int dwc_otg_driver_probe(
 	 */
 	if (set_parameters(dwc_otg_device->core_if)) {
 		dwc_otg_cil_remove(dwc_otg_device->core_if);
+		dwc_otg_device->core_if = NULL;	/* don't free twice in remove */
 		retval = -EINVAL;
 		goto fail;
 	}

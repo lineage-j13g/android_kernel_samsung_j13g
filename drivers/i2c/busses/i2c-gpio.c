@@ -220,6 +220,17 @@ static int i2c_gpio_probe(struct platform_device *pdev)
 	adap->dev.parent = &pdev->dev;
 	adap->dev.of_node = pdev->dev.of_node;
 
+	/*
+	 * Spreadtrum/Samsung BSP: DT instances take their bus number from an
+	 * "i2c_gpioN" alias (j13g: i2c_gpio7).  Without it a DT instance gets
+	 * a dynamic number starting at 0 and steals i2c0 from i2c-sprd.
+	 */
+	if (pdev->dev.of_node) {
+		int id = of_alias_get_id(pdev->dev.of_node, "i2c_gpio");
+
+		if (id >= 0)
+			pdev->id = id;
+	}
 	adap->nr = pdev->id;
 	ret = i2c_bit_add_numbered_bus(adap);
 	if (ret)

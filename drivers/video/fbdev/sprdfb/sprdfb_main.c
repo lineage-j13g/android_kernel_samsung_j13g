@@ -21,6 +21,7 @@
 #include <linux/platform_device.h>
 #include <linux/fb.h>
 #include <linux/console.h>
+#include <linux/vmalloc.h>
 #include <linux/uaccess.h>
 #include <asm/uaccess.h>
 #ifdef CONFIG_OF
@@ -131,6 +132,32 @@ static int sprdfb_mmap(struct fb_info *info,struct vm_area_struct *vma)
 }
 #endif
 
+/*
+ * The DT framebuffer carve-out is /memreserve/d RAM, i.e. still part of the
+ * linear map, and 3.18 ARM refuses to ioremap() that (the 3.10 BSP had
+ * patched the check out).  Map the pages write-combined with vmap() instead;
+ * fall back to ioremap_wc() if the region is not managed RAM.
+ */
+static void *sprdfb_map_reserved(phys_addr_t base, size_t len)
+{
+	unsigned long pfn = __phys_to_pfn(base);
+	unsigned int i, n = PAGE_ALIGN(len) >> PAGE_SHIFT;
+	struct page **pages;
+	void *va;
+
+	if (!pfn_valid(pfn))
+		return ioremap_wc(base, len);
+
+	pages = vmalloc(n * sizeof(*pages));
+	if (!pages)
+		return NULL;
+	for (i = 0; i < n; i++)
+		pages[i] = pfn_to_page(pfn + i);
+	va = vmap(pages, n, VM_MAP, pgprot_writecombine(PAGE_KERNEL));
+	vfree(pages);
+	return va;
+}
+
 static int setup_fb_mem(struct sprdfb_device *dev, struct platform_device *pdev)
 {
 	uint32_t len, addr;
@@ -178,7 +205,7 @@ static int setup_fb_mem(struct sprdfb_device *dev, struct platform_device *pdev)
 	}else{
 		dev->fb->fix.smem_start = reserve_mem[0];
 		printk("sprdfb: setup_fb_mem--smem_start:%lx,len:%d,reserved len:%d\n",dev->fb->fix.smem_start,len,reserve_mem[1]);
-		addr =  (uint32_t)ioremap(dev->fb->fix.smem_start, len);
+		addr = (uint32_t)sprdfb_map_reserved(dev->fb->fix.smem_start, len);
 		if (!addr) {
 			printk(KERN_ERR "sprdfb: Unable to map framebuffer base: 0x%08x\n", addr);
 			return -ENOMEM;
