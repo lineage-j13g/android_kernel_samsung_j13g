@@ -46,7 +46,8 @@ ifeq ($(CONFIG_BCM4343),y)
 obj-y += board-tshark-wifi.o
 endif
 
-obj-$(CONFIG_SEC_DEBUG) += sec_common.o sec_debug.o sec_gaf.o sec_getlog.o sec-reboot.o
+obj-$(CONFIG_SEC_DEBUG) += sec_common.o sec_debug.o sec_gaf.o sec_getlog.o
+obj-$(CONFIG_SEC_REBOOT) += sec-reboot.o
 obj-$(CONFIG_SEC_LOG) += sec_log.o
 obj-$(CONFIG_SPRD_RAMOOPS) += sprd_ramoops.o
 obj-$(CONFIG_SPRD_BRINGUP_BUZZ) += sprd_bringup_buzz.o

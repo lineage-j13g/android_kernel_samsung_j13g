@@ -54,11 +54,11 @@
 #define	A_GPIO_NR		32
 #endif
 
-#ifndef ARCH_NR_GPIOS
-#define ARCH_NR_GPIOS	( D_EIC_NR + D_GPIO_NR + A_EIC_NR + A_GPIO_NR )
-#endif
-
+/* 3.18: ARCH_NR_GPIOS comes from CONFIG_ARCH_NR_GPIO via <asm/gpio.h> */
 #include <asm/gpio.h>
+#if ARCH_NR_GPIOS < (D_EIC_NR + D_GPIO_NR + A_EIC_NR + A_GPIO_NR)
+#error "CONFIG_ARCH_NR_GPIO too small for Spreadtrum GPIO/EIC banks"
+#endif
 #include <mach/irqs.h>
 
 

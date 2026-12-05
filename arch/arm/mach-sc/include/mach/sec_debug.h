@@ -20,23 +20,9 @@
 #include <linux/semaphore.h>
 #include <mach/hardware.h>
 
-#ifdef CONFIG_SEC_DEBUG
+#include <mach/hardware.h>
 
-struct sec_log_buffer {
-	u32	sig;
-	u32	start;
-	u32	size;
-	u8	data[0];
-};
-
-union sec_debug_level_t {
-	struct {
-		u16 kernel_fault;
-		u16 user_fault;
-	} en;
-	u32 uint_val;
-};
-
+/* INFORM magic registers are also used by SEC_REBOOT without SEC_DEBUG */
 #ifdef CONFIG_ARCH_SCX15
 
 #define SEC_DEBUG_MAGIC_VA      (SEC_DEBUG_MAGIC_BASE_VA)
@@ -60,6 +46,24 @@ union sec_debug_level_t {
 #define SPRD_INFORM6			(SPRD_INFORM5 + 0x00000004)
 
 #endif
+
+#ifdef CONFIG_SEC_DEBUG
+
+struct sec_log_buffer {
+	u32	sig;
+	u32	start;
+	u32	size;
+	u8	data[0];
+};
+
+union sec_debug_level_t {
+	struct {
+		u16 kernel_fault;
+		u16 user_fault;
+	} en;
+	u32 uint_val;
+};
+
 
 extern union sec_debug_level_t sec_debug_level;
 
@@ -122,7 +126,7 @@ static inline void sec_gaf_supply_rqinfo(unsigned short curr_offset,
 {
 }
 
-void sec_debug_save_pte(void *pte, unsigned int faulttype);
+static inline void sec_debug_save_pte(void *pte, unsigned int faulttype)
 {
 }
 

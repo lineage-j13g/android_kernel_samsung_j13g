@@ -747,6 +747,15 @@ config BT_BCM4334
 	  Adds BCM4334 RFKILL driver for Broadcom BCM4334 chipset	  
 #endif
 
+config SEC_REBOOT
+	bool "Samsung reboot-reason magic (recovery / download / fota)"
+	depends on MACH_SAMSUNG
+	default y
+	help
+	  Write the INFORM3 reboot magic the Samsung S-Boot reads, so that
+	  "reboot recovery" / "adb reboot download" land in TWRP / Odin mode.
+	  Split out of SEC_DEBUG for the 3.18 port.
+
 config SPRD_RAMOOPS
 	bool "Register a ramoops (pstore) region for DT boards"
 	depends on MACH_SCX35_DT && PSTORE_RAM
