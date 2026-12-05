@@ -637,8 +637,33 @@ static void sprd_sdhci_host_fix_mmc_core_get_regulator(struct sdhci_host *host) 
 	unsigned int ocr_avail;
 
 	if(host->vqmmc){
-		ocr_avail = mmc_regulator_get_ocrmask(host->vqmmc);
+		int mask = mmc_regulator_get_ocrmask(host->vqmmc);
+
 		caps = host->caps;
+		/*
+		 * 3.18: regulator_count_voltages() returns -EINVAL for the SC2723
+		 * LDOs (no voltage table) and mmc_regulator_get_ocrmask() passes
+		 * that through, so the old code used 0xffffffea as an OCR mask and
+		 * eMMC voltage negotiation failed ("no support for card's volts").
+		 * 3.10 fell back to the regulator's current voltage; do the same,
+		 * and if VCCQ is not at a valid level yet, offer what the
+		 * controller supports, preferring 1.8V (j13g eMMC VCCQ is 1.8V).
+		 */
+		if (mask <= 0) {
+			int uV = regulator_get_voltage(host->vqmmc);
+
+			mask = 0;
+			if (uV >= 1650000)
+				mask = mmc_vddrange_to_ocrmask(uV / 1000, uV / 1000);
+			if (!mask && (caps & SDHCI_CAN_VDD_180))
+				mask = MMC_VDD_165_195;
+			if (!mask)
+				mask = MMC_VDD_29_30 | MMC_VDD_30_31 |
+				       MMC_VDD_32_33 | MMC_VDD_33_34;
+		}
+		ocr_avail = mask;
+		dev_info(mmc_dev(host->mmc), "vqmmc ocr mask 0x%08x, caps 0x%08x\n",
+			 ocr_avail, caps);
 		if(!((caps & SDHCI_CAN_VDD_330) && (ocr_avail & (MMC_VDD_32_33 | MMC_VDD_33_34)))) {
 					ocr_avail &= ~(MMC_VDD_32_33 | MMC_VDD_33_34);
 					caps &= ~ SDHCI_CAN_VDD_330;
