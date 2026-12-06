@@ -359,6 +359,14 @@ static int sprdfb_pan_display(struct fb_var_screeninfo *var, struct fb_info *fb)
 		return -1;
 	}
 
+	/*
+	 * refresh() scans out fb->var.yoffset, but for FBIOPAN_DISPLAY the
+	 * fbdev core only copies the new offsets into fb->var after we return,
+	 * so every flip showed the previous buffer.  Use the requested ones.
+	 */
+	fb->var.xoffset = var->xoffset;
+	fb->var.yoffset = var->yoffset;
+
 	ret = dev->ctrl->refresh(dev);
 	if (ret) {
 		printk(KERN_ERR "sprdfb: failed to refresh !!!!\n");
