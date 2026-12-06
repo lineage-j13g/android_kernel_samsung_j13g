@@ -27,6 +27,7 @@
 #include <linux/device.h>
 #include <linux/mutex.h>
 #include <linux/rcupdate.h>
+#include <linux/fb.h>
 #include "input-compat.h"
 
 MODULE_AUTHOR("Vojtech Pavlik <vojtech@suse.cz>");
@@ -362,10 +363,55 @@ static int input_get_disposition(struct input_dev *dev,
 	return disposition;
 }
 
+/*
+ * /sys/class/input/nav_keys_disabled: LineageOS' KeyDisabler HAL (scx35-common
+ * vendor.lineage.touch) writes 1 here when on-screen navigation is enabled.
+ * Built-in Home/Back/Recents/Menu keys are then dropped while the display is
+ * on, but may still wake it.  Ported from the gtel3g 3.10 kernel, with an fb
+ * notifier in place of earlysuspend.
+ */
+#ifndef KEY_RECENT
+#define KEY_RECENT	254	/* Samsung touch-key code, see bt432_ts.c */
+#endif
+
+static int nav_keys_disabled;
+static bool nav_screen_awake = true;
+
+#ifdef CONFIG_FB
+static int input_navkeys_fb_notify(struct notifier_block *nb,
+				   unsigned long event, void *data)
+{
+	struct fb_event *evdata = data;
+
+	if (event == FB_EVENT_BLANK && evdata && evdata->data)
+		ACCESS_ONCE(nav_screen_awake) =
+			*(int *)evdata->data == FB_BLANK_UNBLANK;
+	return NOTIFY_OK;
+}
+
+static struct notifier_block input_navkeys_fb_nb = {
+	.notifier_call = input_navkeys_fb_notify,
+};
+#define input_navkeys_register()	fb_register_client(&input_navkeys_fb_nb)
+#define input_navkeys_unregister()	fb_unregister_client(&input_navkeys_fb_nb)
+#else
+#define input_navkeys_register()	do { } while (0)
+#define input_navkeys_unregister()	do { } while (0)
+#endif
+
 static void input_handle_event(struct input_dev *dev,
 			       unsigned int type, unsigned int code, int value)
 {
 	int disposition;
+
+	if (type == EV_KEY && ACCESS_ONCE(nav_keys_disabled) &&
+	    dev->id.bustype != BUS_USB && dev->id.bustype != BUS_BLUETOOTH &&
+	    (code == KEY_HOME || code == KEY_BACK || code == KEY_RECENT ||
+	     code == KEY_MENU) && ACCESS_ONCE(nav_screen_awake)) {
+		/* Complete a press that started before the mode changed. */
+		if (value || !test_bit(code, dev->key))
+			return;
+	}
 
 	disposition = input_get_disposition(dev, type, code, &value);
 
@@ -2410,6 +2456,30 @@ void input_free_minor(unsigned int minor)
 }
 EXPORT_SYMBOL(input_free_minor);
 
+static ssize_t nav_keys_disabled_show(struct class *class,
+				      struct class_attribute *attr, char *buf)
+{
+	return sprintf(buf, "%d\n", ACCESS_ONCE(nav_keys_disabled));
+}
+
+static ssize_t nav_keys_disabled_store(struct class *class,
+				       struct class_attribute *attr,
+				       const char *buf, size_t count)
+{
+	int value;
+	int error = kstrtoint(buf, 0, &value);
+
+	if (error)
+		return error;
+	if (value != 0 && value != 1)
+		return -EINVAL;
+	ACCESS_ONCE(nav_keys_disabled) = value;
+	return count;
+}
+
+static CLASS_ATTR(nav_keys_disabled, 0644, nav_keys_disabled_show,
+		  nav_keys_disabled_store);
+
 static int __init input_init(void)
 {
 	int err;
@@ -2431,8 +2501,15 @@ static int __init input_init(void)
 		goto fail2;
 	}
 
+	err = class_create_file(&input_class, &class_attr_nav_keys_disabled);
+	if (err)
+		goto fail3;
+	input_navkeys_register();
+
 	return 0;
 
+ fail3:	unregister_chrdev_region(MKDEV(INPUT_MAJOR, 0),
+				 INPUT_MAX_CHAR_DEVICES);
  fail2:	input_proc_exit();
  fail1:	class_unregister(&input_class);
 	return err;
@@ -2440,6 +2517,8 @@ static int __init input_init(void)
 
 static void __exit input_exit(void)
 {
+	input_navkeys_unregister();
+	class_remove_file(&input_class, &class_attr_nav_keys_disabled);
 	input_proc_exit();
 	unregister_chrdev_region(MKDEV(INPUT_MAJOR, 0),
 				 INPUT_MAX_CHAR_DEVICES);
