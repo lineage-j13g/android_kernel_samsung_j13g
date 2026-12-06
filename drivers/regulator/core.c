@@ -3996,7 +3996,7 @@ static int __init regulator_init(void)
 /* init early to allow our consumers to complete system booting */
 core_initcall(regulator_init);
 
-static int __init regulator_late_cleanup(struct device *dev, void *data)
+static int __init __maybe_unused regulator_late_cleanup(struct device *dev, void *data)
 {
 	struct regulator_dev *rdev = dev_to_rdev(dev);
 	const struct regulator_ops *ops = rdev->desc->ops;
@@ -4045,7 +4045,7 @@ unlock:
 	return 0;
 }
 
-static int __init regulator_init_complete(void)
+static int __init __maybe_unused regulator_init_complete(void)
 {
 	/*
 	 * Since DT doesn't provide an idiomatic mechanism for
@@ -4066,4 +4066,17 @@ static int __init regulator_init_complete(void)
 
 	return 0;
 }
+
+/*
+ * Spreadtrum (ARCH_SC): as in the vendor 3.10 BSP, do not switch off
+ * "unused" regulators at late init.  The SC2723 regulator DT marks no rail
+ * always-on and core consumers do not claim theirs, so the cleanup would
+ * power down vddcore, vddarm, vddmem, vdddcxo, vddemmccore, vdd18 and vdd28
+ * (the BSP's own words: "not all module driver enable regulator before use
+ * at now, and system regulators is not fixed, so always_on property is
+ * difficult to be set").  On hardware that resets the SoC a few seconds
+ * into every boot.
+ */
+#if !defined(CONFIG_ARCH_SC)
 late_initcall_sync(regulator_init_complete);
+#endif
