@@ -763,7 +763,16 @@ static int sprdfb_probe(struct platform_device *pdev)
 #endif
 	if (!lcd_is_dummy) {
 		dev->ctrl->init(dev);
-
+#ifdef CONFIG_FRAMEBUFFER_CONSOLE
+		/*
+		 * Debug builds with fbcon (j13g_debug_fbcon.config): until the
+		 * first refresh the display scans the bootloader logo copy, and
+		 * fbcon's takeover pan came before init() enabled the device.
+		 * Point the (continuously scanning DPI) display at fb0 once, so
+		 * the console fbcon draws there is visible.
+		 */
+		dev->ctrl->refresh(dev);
+#endif
 	}
 #ifdef CONFIG_HAS_EARLYSUSPEND
 	dev->early_suspend.suspend = sprdfb_early_suspend;
