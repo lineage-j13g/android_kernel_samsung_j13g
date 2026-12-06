@@ -193,4 +193,12 @@ struct ion_custom_data {
  */
 #define ION_IOC_CUSTOM		_IOWR(ION_IOC_MAGIC, 6, struct ion_custom_data)
 
+/**
+ * DOC: ION_IOC_INVALIDATE - invalidate CPU caches of a shared buffer
+ *
+ * Spreadtrum extension: takes an ion_fd_data with the dma-buf fd and makes
+ * the CPU view of the buffer coherent before reading device output.
+ */
+#define ION_IOC_INVALIDATE	_IOWR(ION_IOC_MAGIC, 8, struct ion_fd_data)
+
 #endif /* _UAPI_LINUX_ION_H */
