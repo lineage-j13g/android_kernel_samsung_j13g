@@ -567,7 +567,15 @@ static int sprd_cpufreq_init(struct cpufreq_policy *policy)
 
 	percpu_target[policy->cpu] = policy->cur;
 
-	ret = cpufreq_frequency_table_cpuinfo(policy, sprd_cpufreq_conf->freq_tbl);
+	/*
+	 * 3.10 paired cpufreq_frequency_table_cpuinfo() with
+	 * cpufreq_frequency_table_get_attr(); in 3.18 the governors find the
+	 * table through policy->freq_table, which only
+	 * cpufreq_table_validate_and_show() sets.  Without it the interactive
+	 * governor's first timer dereferenced a NULL table (panic ~1.3 s into
+	 * boot on hardware, where ->get() works and the governor starts).
+	 */
+	ret = cpufreq_table_validate_and_show(policy, sprd_cpufreq_conf->freq_tbl);
 	if (ret != 0)
 		pr_err("%s Failed to config freq table: %d\n", __func__, ret);
 
