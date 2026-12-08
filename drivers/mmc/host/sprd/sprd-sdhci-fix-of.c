@@ -487,42 +487,12 @@ static void sprd_sdhci_host_sdhci_set_ios(struct mmc_host *mmc, struct mmc_ios *
 	sprd_sdhci_host_wake_unlock(&sprd_host->wake_lock);
 }
 
-/*
- * The 3.18 core's mmc_power_up() tries 3.3V, then 1.8V, then 1.2V signalling
- * (3.10 only tried 3.3V and ignored the result).  On the eMMC slot vqmmc is
- * vddgen1, a 1.8V-only rail: 3.3V is refused, and the 1.8V step returns
- * -EAGAIN because this controller never latches SDHCI_CTRL_VDD_180, so the
- * core went on to 1.2V, the regulator accepted 1.15-1.3V, and the card stopped
- * answering ("error -5 whilst initialising MMC card" on a real J100H).
- *
- * No SPRD slot supports 1.2V signalling, so refuse it.  On a slot whose vqmmc
- * can only do 1.8V, report the 1.8V step as done once the rail is there: that
- * is the state 3.10 left the eMMC in.  Slots with a 3.3V-capable vqmmc (SD)
- * keep the stock behaviour.
- */
-static bool sprd_sdhci_vqmmc_is_1v8_only(struct sdhci_host *host)
-{
-	int mask;
-
-	if (!host->vqmmc)
-		return false;
-	mask = mmc_regulator_get_ocrmask(host->vqmmc);
-	return mask > 0 && !(mask & ~(MMC_VDD_165_195 | MMC_VDD_20_21));
-}
-
 static int sprd_sdhci_host_sdhci_start_signal_voltage_switch(struct mmc_host *mmc, struct mmc_ios *ios) {
 	int err;
 	struct sdhci_host *host = mmc_priv(mmc);
 	struct sprd_sdhci_host *sprd_host = SDHCI_HOST_TO_SPRD_HOST(host);
-
-	if (ios->signal_voltage == MMC_SIGNAL_VOLTAGE_120)
-		return -EINVAL;
-
 	sprd_sdhci_host_wake_lock(&sprd_host->wake_lock);
 	err = sprd_host->standard_mmc_host_ops.start_signal_voltage_switch(mmc, ios);
-	if (err == -EAGAIN && ios->signal_voltage == MMC_SIGNAL_VOLTAGE_180 &&
-	    sprd_sdhci_vqmmc_is_1v8_only(host))
-		err = 0;
 	sprd_sdhci_host_wake_unlock(&sprd_host->wake_lock);
 	return err;
 }

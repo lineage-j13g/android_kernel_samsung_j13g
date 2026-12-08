@@ -1744,6 +1744,17 @@ static void sdhci_enable_sdio_irq(struct mmc_host *mmc, int enable)
 	spin_unlock_irqrestore(&host->lock, flags);
 }
 
+/* vqmmc can only supply 1.65-1.95V (the eMMC's vddgen1), no 3.3V. */
+static bool sdhci_vqmmc_is_1v8_only(struct sdhci_host *host)
+{
+	int mask;
+
+	if (!host->vqmmc)
+		return false;
+	mask = mmc_regulator_get_ocrmask(host->vqmmc);
+	return mask > 0 && !(mask & ~(MMC_VDD_165_195 | MMC_VDD_20_21));
+}
+
 static int sdhci_do_start_signal_voltage_switch(struct sdhci_host *host,
 						struct mmc_ios *ios)
 {
@@ -1810,21 +1821,24 @@ static int sdhci_do_start_signal_voltage_switch(struct sdhci_host *host,
 		ctrl = sdhci_readw(host, SDHCI_HOST_CONTROL2);
 		if (ctrl & SDHCI_CTRL_VDD_180)
 			return 0;
+		/*
+		 * The eMMC slot never latches SDHCI_CTRL_VDD_180, but its vqmmc
+		 * (vddgen1) is a 1.8V-only rail that is now at 1.8V: that is
+		 * the state 3.10 ran the eMMC in, so report success.  Without
+		 * this, 3.18's mmc_power_up() fell through to 1.2V and
+		 * mmc_select_hs_ddr() to 3.3V, and the card never initialised
+		 * ("error -5 whilst initialising MMC card" on a J100H).
+		 */
+		if (sdhci_vqmmc_is_1v8_only(host))
+			return 0;
 #if 0
 		pr_warning("%s: 1.8V regulator output did not became stable\n",
 				mmc_hostname(host->mmc));
 #endif
 		return -EAGAIN;
 	case MMC_SIGNAL_VOLTAGE_120:
-		if (host->vqmmc) {
-			ret = regulator_set_voltage(host->vqmmc, 1100000, 1300000);
-			if (ret) {
-				pr_warning("%s: Switching to 1.2V signalling voltage "
-						" failed\n", mmc_hostname(host->mmc));
-				return -EIO;
-			}
-		}
-		return 0;
+		/* No Spreadtrum SDHCI slot supports 1.2V signalling. */
+		return -EINVAL;
 	default:
 		/* No signal voltage switch required */
 		return 0;
