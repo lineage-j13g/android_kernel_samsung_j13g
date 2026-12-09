@@ -18,7 +18,7 @@
 /memreserve/ 0x9effc000 0x465000; /* 4,608 Kb */
 
 /* memory reserved for ION */
-/memreserve/ 0x9f5fc000 0x404000; /* 4MK */
+/memreserve/ 0x9f5fc000 0xa04000; /* 16K + 10M ION overlay (HWC2 needs >2 fb-size buffers) */
 
 /include/ "sprd-scx35.dtsi"
 /include/ "sprd-scx35_sc7727s.dtsi"
@@ -441,7 +441,7 @@
 	};
 
 	sprd,ion-heap@3 {
-		sprd,ion-heap-mem = <0x9f600000 0x400000>;
+		sprd,ion-heap-mem = <0x9f600000 0xa00000>;
 	};
 };
 
