@@ -26,7 +26,7 @@
 #include <linux/miscdevice.h>
 #include <linux/interrupt.h>
 #ifdef CONFIG_HAS_EARLYSUSPEND
-#include <linux/earlysuspend.h>
+#include <linux/fb.h>
 #endif
 #if defined(CONFIG_PM_RUNTIME)
 #include <linux/pm_runtime.h>
@@ -606,7 +606,7 @@ struct bt432_ts_info {
 	spinlock_t					lock;
 #endif
 #ifdef CONFIG_HAS_EARLYSUSPEND
-	struct early_suspend			early_suspend;
+	struct notifier_block			fb_notifier;
 #endif
 	struct semaphore				raw_data_lock;
 	u16								touch_mode;
@@ -833,8 +833,8 @@ static inline s32 read_firmware_data(struct i2c_client *client,
 }
 
 #ifdef CONFIG_HAS_EARLYSUSPEND
-static void bt432_ts_early_suspend(struct early_suspend *h);
-static void bt432_ts_late_resume(struct early_suspend *h);
+static int bt432_ts_fb_event(struct notifier_block *nb,
+		unsigned long event, void *data);
 #endif
 
 static bool bt432_power_control(struct bt432_ts_info *info, u8 ctl);
@@ -2596,14 +2596,10 @@ out:
 }
 
 #ifdef CONFIG_HAS_EARLYSUSPEND
-static void bt432_ts_late_resume(struct early_suspend *h)
+static void bt432_ts_late_resume(struct bt432_ts_info *info)
 {
-	struct bt432_ts_info *info = misc_info;
-	//info = container_of(h, struct bt432_ts_info, early_suspend);
-	struct capa_info *cap = &(info->cap_info);
+	struct capa_info *cap = &info->cap_info;
 
-	if (info == NULL)
-		return;
 	zinitix_printk("late resume++\r\n");
 
 	down(&info->work_lock);
@@ -2645,14 +2641,8 @@ fail_late_resume:
 	return;
 }
 
-static void bt432_ts_early_suspend(struct early_suspend *h)
+static void bt432_ts_early_suspend(struct bt432_ts_info *info)
 {
-	struct bt432_ts_info *info = misc_info;
-	/*info = container_of(h, struct bt432_ts_info, early_suspend);*/
-
-	if (info == NULL)
-		return;
-
 	zinitix_printk("early suspend++\n");
 
 	disable_irq(info->irq);
@@ -2710,6 +2700,30 @@ static void bt432_ts_early_suspend(struct early_suspend *h)
 	zinitix_printk("early suspend--\n");
 	up(&info->work_lock);
 	return;
+}
+/* Follow the primary panel's FBIOBLANK transitions issued by HWC. */
+static int bt432_ts_fb_event(struct notifier_block *nb,
+		unsigned long event, void *data)
+{
+	struct bt432_ts_info *info = container_of(nb, struct bt432_ts_info,
+						fb_notifier);
+	struct fb_event *fb = data;
+	int blank;
+
+	if (event != FB_EARLY_EVENT_BLANK && event != FB_EVENT_BLANK &&
+	    event != FB_R_EARLY_EVENT_BLANK)
+		return NOTIFY_DONE;
+	if (!fb || !fb->info || fb->info->node != 0 || !fb->data)
+		return NOTIFY_DONE;
+
+	blank = *(int *)fb->data;
+	if (event == FB_EARLY_EVENT_BLANK && blank != FB_BLANK_UNBLANK)
+		bt432_ts_early_suspend(info);
+	else if ((event == FB_EVENT_BLANK && blank == FB_BLANK_UNBLANK) ||
+		 (event == FB_R_EARLY_EVENT_BLANK && blank != FB_BLANK_UNBLANK))
+		bt432_ts_late_resume(info);
+
+	return NOTIFY_DONE;
 }
 #endif	/* CONFIG_HAS_EARLYSUSPEND */
 
@@ -5855,12 +5869,6 @@ static int bt432_ts_probe(struct i2c_client *client,
 	}
 	dev_info(&client->dev, "zinitix touch probe.\r\n");
 	sprd_i2c_ctl_chg_clk(1, 400000); // up h/w i2c 1 400k
-#ifdef CONFIG_HAS_EARLYSUSPEND
-	info->early_suspend.level = EARLY_SUSPEND_LEVEL_BLANK_SCREEN + 1;
-	info->early_suspend.suspend = bt432_ts_early_suspend;
-	info->early_suspend.resume = bt432_ts_late_resume;
-	register_early_suspend(&info->early_suspend);
-#endif
 
 #if defined(CONFIG_PM_RUNTIME) && !defined(CONFIG_HAS_EARLYSUSPEND)
 	pm_runtime_enable(&client->dev);
@@ -5881,6 +5889,14 @@ static int bt432_ts_probe(struct i2c_client *client,
 
 		goto err_kthread_create_failed;
 	}
+#endif
+
+#ifdef CONFIG_HAS_EARLYSUSPEND
+	info->fb_notifier.notifier_call = bt432_ts_fb_event;
+	ret = fb_register_client(&info->fb_notifier);
+	if (ret)
+		dev_err(&client->dev, "failed to register framebuffer notifier: %d\n",
+			ret);
 #endif
 
 	return 0;
@@ -5919,6 +5935,9 @@ static int bt432_ts_remove(struct i2c_client *client)
 	struct bt432_ts_info *info = i2c_get_clientdata(client);
 	struct bt432_ts_platform_data *pdata = info->pdata;
 
+#ifdef CONFIG_HAS_EARLYSUSPEND
+	fb_unregister_client(&info->fb_notifier);
+#endif
 	disable_irq(info->irq);
 	down(&info->work_lock);
 
@@ -5942,10 +5961,6 @@ static int bt432_ts_remove(struct i2c_client *client)
 		free_irq(info->irq, info);
 
 	misc_deregister(&touch_misc_device);
-
-#ifdef CONFIG_HAS_EARLYSUSPEND
-	unregister_early_suspend(&info->early_suspend);
-#endif
 
 	if (gpio_is_valid(pdata->gpio_int) != 0)
 		gpio_free(pdata->gpio_int);
