@@ -1546,7 +1546,8 @@ static int32_t GSP_work_around1(gsp_user* pUserdata)
             ret = GSP_KERNEL_WORKAROUND_WAITDONE_INTR;
     }
 
-    GSP_Wait_Finish();//wait busy-bit down
+    if (GSP_Wait_Finish() && ret == GSP_NO_ERR)
+        ret = GSP_KERNEL_WORKAROUND_WAITDONE_TIMEOUT;
     GSP_IRQSTATUS_CLEAR();
     GSP_IRQENABLE_SET(GSP_IRQ_TYPE_DISABLE);
     sema_init(&gsp_wait_interrupt_sem,0);
@@ -1603,7 +1604,10 @@ static int32_t GSP_work_around1(gsp_user* pUserdata)
                 break;
             }
 
-            GSP_Wait_Finish();//wait busy-bit down
+            if (GSP_Wait_Finish()) {
+                ret = GSP_KERNEL_WORKAROUND_WAITDONE_TIMEOUT;
+                break;
+            }
             GSP_IRQSTATUS_CLEAR();
             GSP_IRQENABLE_SET(GSP_IRQ_TYPE_DISABLE);
             sema_init(&gsp_wait_interrupt_sem,0);
@@ -1973,7 +1977,7 @@ static void GSP_Release_HWSema(void)
     pTempUserdata->pid = INVALID_USER_ID;
     sema_init(&pTempUserdata->sem_open, 1);
 
-    GSP_Wait_Finish();//wait busy-bit down
+    GSP_Wait_Finish();
     GSP_Deinit();
     gsp_cur_client_pid = INVALID_USER_ID;
     sema_init(&gsp_wait_interrupt_sem,0);
@@ -2480,7 +2484,8 @@ static long gsp_drv_ioctl(struct file *file,
                     ret = GSP_KERNEL_FORCE_EXIT;
                 }
 
-                GSP_Wait_Finish();//wait busy-bit down
+                if (GSP_Wait_Finish() && ret == GSP_NO_ERR)
+                    ret = GSP_KERNEL_WAITDONE_TIMEOUT;
                 GSP_Unmap();
                 GSP_Cache_Invalidate();
                 GSP_Deinit();

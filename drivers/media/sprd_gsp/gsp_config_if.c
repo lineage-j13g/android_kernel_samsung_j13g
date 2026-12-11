@@ -17,6 +17,7 @@
 //#include <linux/irq.h>
 
 #include <mach/hardware.h>
+#include <linux/errno.h>
 
 #include "gsp_config_if.h"
 uint32_t testregsegment[0x190]= {0};
@@ -224,15 +225,20 @@ PUBLIC void GSP_ConfigLayer(GSP_MODULE_ID_E layer_id)
     }
 }
 
-PUBLIC void GSP_Wait_Finish(void)
+/* The busy bit can stay set indefinitely after a resume. */
+#define GSP_WAIT_FINISH_MAX_POLL 1000000
+PUBLIC int GSP_Wait_Finish(void)
 {
-    while(1)
-    {
-        if(GSP_WORKSTATUS_GET() == 0)
-        {
-            break;
-        }
+    unsigned int i;
+
+    for (i = 0; i < GSP_WAIT_FINISH_MAX_POLL; i++) {
+        if (!GSP_WORKSTATUS_GET())
+            return 0;
+        cpu_relax();
     }
+
+    pr_err("sprd_gsp: engine did not become idle\n");
+    return -ETIMEDOUT;
 }
 
 

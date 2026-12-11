@@ -345,7 +345,8 @@ void disable_ahb_module(void)
 	sci_glb_set(REG_AP_AHB_MCU_PAUSE, BIT_MCU_DEEP_SLEEP_EN);
 
 	//AP_SYS_AUTO_SLEEP_CFG
-	sci_glb_set(REG_AP_AHB_AP_SYS_AUTO_SLEEP_CFG, 0x3B);
+	/* Keep the GSP auto-gate armed across deep sleep. */
+	sci_glb_set(REG_AP_AHB_AP_SYS_AUTO_SLEEP_CFG, 0x3B | BIT_GSP_AUTO_GATE_EN);
 
 	return;
 }
@@ -364,6 +365,7 @@ void bak_restore_ahb(int bak)
 		sci_glb_write(REG_AP_AHB_CA7_CKG_CFG, 	ap_ahb_reg_saved.ca7_ckg_cfg, -1UL);
 		sci_glb_write(REG_AP_AHB_MISC_CKG_EN, 	ap_ahb_reg_saved.misc_ckg_en, -1UL);
 		sci_glb_write(REG_AP_AHB_MISC_CFG, 	ap_ahb_reg_saved.misc_cfg, -1UL);
+		sci_glb_set(REG_AP_AHB_AP_SYS_AUTO_SLEEP_CFG, BIT_GSP_AUTO_GATE_EN);
 	}
 	return;
 }
