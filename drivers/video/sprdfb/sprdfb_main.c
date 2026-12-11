@@ -15,9 +15,7 @@
 
 #include <linux/kernel.h>
 #include <linux/module.h>
-#ifdef CONFIG_HAS_EARLYSUSPEND
-#include <linux/earlysuspend.h>
-#endif
+#include <linux/console.h>
 #include <linux/platform_device.h>
 #include <linux/fb.h>
 #include <linux/uaccess.h>
@@ -83,6 +81,7 @@ static int lcd_is_dummy;
 
 static int sprdfb_check_var(struct fb_var_screeninfo *var, struct fb_info *fb);
 static int sprdfb_pan_display(struct fb_var_screeninfo *var, struct fb_info *fb);
+static int sprdfb_blank(int blank, struct fb_info *fb);
 static int sprdfb_ioctl(struct fb_info *info, unsigned int cmd,
 		unsigned long arg);
 #ifdef CONFIG_FB_MMAP_CACHED
@@ -93,6 +92,7 @@ static struct fb_ops sprdfb_ops = {
 	.owner = THIS_MODULE,
 	.fb_check_var = sprdfb_check_var,
 	.fb_pan_display = sprdfb_pan_display,
+	.fb_blank = sprdfb_blank,
 	.fb_fillrect = cfb_fillrect,
 	.fb_copyarea = cfb_copyarea,
 	.fb_imageblit = cfb_imageblit,
@@ -101,10 +101,6 @@ static struct fb_ops sprdfb_ops = {
 	.fb_mmap = sprdfb_mmap,
 #endif
 };
-#ifdef CONFIG_LCD_ESD_RECOVERY
-struct delayed_work enable_esd_work;
-struct sprdfb_device *dev_global = NULL;
-#endif
 #ifdef CONFIG_FB_MMAP_CACHED
 static int sprdfb_mmap(struct fb_info *info,struct vm_area_struct *vma)
 {
@@ -456,56 +452,45 @@ static int sprdfb_check_var(struct fb_var_screeninfo *var, struct fb_info *fb)
 }
 
 
-#ifdef CONFIG_HAS_EARLYSUSPEND
-static void sprdfb_early_suspend (struct early_suspend* es)
+/* HWC controls panel power through FBIOBLANK, independently of autosuspend. */
+static int sprdfb_blank(int blank, struct fb_info *fb)
 {
-	struct sprdfb_device *dev = container_of(es, struct sprdfb_device, early_suspend);
-	struct fb_info *fb = dev->fb;
-	printk("sprdfb: [%s]\n",__FUNCTION__);
+	struct sprdfb_device *dev = fb->par;
+	bool on = blank == FB_BLANK_UNBLANK;
+	int ret;
 
-	if (lcd_is_dummy)
-		return;
+	if (lcd_is_dummy || !!dev->enable == on)
+		return 0;
 
+	if (on) {
+		ret = dev->ctrl->resume(dev);
+		if (ret)
+			return ret;
+		fb_set_suspend(fb, FBINFO_STATE_RUNNING);
 #ifdef CONFIG_LCD_ESD_RECOVERY
-	pr_info("%s, esd_disable\n", __func__);
-	esd_det_disable(dev->panel->esd_info);
+		if (dev->esd_ready)
+			esd_det_enable(dev->panel->esd_info);
 #endif
-
-	fb_set_suspend(fb, FBINFO_STATE_SUSPENDED);
-
-	if (!lock_fb_info(fb))
-		return;
-
-	dev->ctrl->suspend(dev);
-	unlock_fb_info(fb);
-}
-
-static void sprdfb_late_resume (struct early_suspend* es)
-{
-	struct sprdfb_device *dev = container_of(es, struct sprdfb_device, early_suspend);
-	struct fb_info *fb = dev->fb;
-	pr_debug("sprdfb: [%s]\n",__FUNCTION__);
-
-	if (lcd_is_dummy)
-		return;
-
-	if (!lock_fb_info(fb)) {
-		return ;
+		return 0;
 	}
-	dev->ctrl->resume(dev);
-	unlock_fb_info(fb);
-
-	fb_set_suspend(fb, FBINFO_STATE_RUNNING);
 
 #ifdef CONFIG_LCD_ESD_RECOVERY
-	pr_info("%s, esd_enable\n", __func__);
-	esd_det_enable(dev->panel->esd_info);
+	if (dev->esd_ready)
+		esd_det_disable(dev->panel->esd_info);
 #endif
-
+	fb_set_suspend(fb, FBINFO_STATE_SUSPENDED);
+	ret = dev->ctrl->suspend(dev);
+	if (ret) {
+		fb_set_suspend(fb, FBINFO_STATE_RUNNING);
+#ifdef CONFIG_LCD_ESD_RECOVERY
+		if (dev->esd_ready)
+			esd_det_enable(dev->panel->esd_info);
+#endif
+	}
+	return ret;
 }
 
-#else
-
+#ifndef CONFIG_HAS_EARLYSUSPEND
 static int sprdfb_suspend(struct platform_device *pdev,pm_message_t state)
 {
 	struct sprdfb_device *dev = platform_get_drvdata(pdev);
@@ -565,10 +550,19 @@ void ESD_recover(struct sprdfb_device *dev)
 
 static void esd_enable_func(struct work_struct *work)
 {
-	struct sprdfb_device *dev = dev_global;
+	struct sprdfb_device *dev = container_of(to_delayed_work(work),
+			struct sprdfb_device, esd_enable_work);
 
-	esd_det_init(dev->panel->esd_info);
-	esd_det_enable(dev->panel->esd_info);
+	if (!lock_fb_info(dev->fb))
+		return;
+	console_lock();
+	if (!esd_det_init(dev->panel->esd_info)) {
+		dev->esd_ready = true;
+		if (dev->enable)
+			esd_det_enable(dev->panel->esd_info);
+	}
+	console_unlock();
+	unlock_fb_info(dev->fb);
 }
 #endif
 
@@ -682,13 +676,6 @@ static int sprdfb_probe(struct platform_device *pdev)
 		dev->ctrl->init(dev);
 
 	}
-#ifdef CONFIG_HAS_EARLYSUSPEND
-	dev->early_suspend.suspend = sprdfb_early_suspend;
-	dev->early_suspend.resume  = sprdfb_late_resume;
-	dev->early_suspend.level   = EARLY_SUSPEND_LEVEL_DISABLE_FB;
-	register_early_suspend(&dev->early_suspend);
-#endif
-
 #ifdef CONFIG_FB_ESD_SUPPORT
 	pr_debug("sprdfb: Init ESD work queue!\n");
 	INIT_DELAYED_WORK(&dev->ESD_work, ESD_work_func);
@@ -707,13 +694,12 @@ static int sprdfb_probe(struct platform_device *pdev)
 #endif
 
 #ifdef CONFIG_LCD_ESD_RECOVERY
-	if (!lcd_is_dummy) {
+	INIT_DELAYED_WORK(&dev->esd_enable_work, esd_enable_func);
+	if (!lcd_is_dummy && dev->panel->esd_info) {
 		dev->panel->esd_info->pdata = dev;
 		dev->panel->esd_info->is_active = ESD_is_active;
 		dev->panel->esd_info->recover = ESD_recover;
-		dev_global = dev;
-		INIT_DELAYED_WORK(&enable_esd_work, esd_enable_func);
-		schedule_delayed_work(&enable_esd_work, msecs_to_jiffies(20000));
+		schedule_delayed_work(&dev->esd_enable_work, msecs_to_jiffies(20000));
 	}
 #endif
 	return 0;
@@ -732,6 +718,9 @@ static int sprdfb_remove(struct platform_device *pdev)
 	struct sprdfb_device *dev = platform_get_drvdata(pdev);
 
 	printk("sprdfb: [%s]\n",__FUNCTION__);
+#ifdef CONFIG_LCD_ESD_RECOVERY
+	cancel_delayed_work_sync(&dev->esd_enable_work);
+#endif
 #ifdef CONFIG_FB_DYNAMIC_FREQ_SCALING
 	sprdfb_remove_sysfs(dev);
 #endif
@@ -741,30 +730,23 @@ static int sprdfb_remove(struct platform_device *pdev)
 	return 0;
 }
 
-static int sprdfb_shutdown(struct platform_device *pdev)
+static void sprdfb_shutdown(struct platform_device *pdev)
 {
 	struct sprdfb_device *dev = platform_get_drvdata(pdev);
-	pr_info("sprdfb: [%s]\n", __func__);
-
 	struct fb_info *fb = dev->fb;
 
-	if (lcd_is_dummy)
-		return 0;
-
+	pr_info("[%s]\n", __func__);
 #ifdef CONFIG_LCD_ESD_RECOVERY
-	esd_det_disable(dev->panel->esd_info);
+	cancel_delayed_work_sync(&dev->esd_enable_work);
 #endif
 
-	fb_set_suspend(fb, FBINFO_STATE_SUSPENDED);
-
 	if (!lock_fb_info(fb))
-		return 0;
+		return;
 
-	dev->ctrl->suspend(dev);
-
+	console_lock();
+	sprdfb_blank(FB_BLANK_POWERDOWN, fb);
+	console_unlock();
 	unlock_fb_info(fb);
-
-	return 0;
 }
 
 #ifdef CONFIG_OF

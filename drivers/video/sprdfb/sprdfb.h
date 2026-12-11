@@ -14,9 +14,6 @@
 #ifndef _SPRDFB_H_
 #define _SPRDFB_H_
 
-#ifdef CONFIG_HAS_EARLYSUSPEND
-#include <linux/earlysuspend.h>
-#endif
 #include <linux/workqueue.h>
 #include <linux/semaphore.h>
 #include <linux/wait.h>
@@ -166,8 +163,9 @@ struct sprdfb_device {
 	uint32_t logo_buffer_addr_v;
 	uint32_t logo_buffer_size;
 
-#ifdef CONFIG_HAS_EARLYSUSPEND
-	struct early_suspend	early_suspend;
+#ifdef CONFIG_LCD_ESD_RECOVERY
+	struct delayed_work esd_enable_work;
+	bool esd_ready;
 #endif
 
 	void *priv1;
