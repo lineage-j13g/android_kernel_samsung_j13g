@@ -308,6 +308,7 @@ static int sprdfb_pan_display(struct fb_var_screeninfo *var, struct fb_info *fb)
 {
 	int32_t ret;
 	struct sprdfb_device *dev = fb->par;
+	u32 old_xoffset, old_yoffset;
 
 	pr_debug("sprdfb: [%s]\n", __FUNCTION__);
 
@@ -324,8 +325,15 @@ static int sprdfb_pan_display(struct fb_var_screeninfo *var, struct fb_info *fb)
 		return -1;
 	}
 
+	/* refresh() uses fb->var before the framebuffer core updates it. */
+	old_xoffset = fb->var.xoffset;
+	old_yoffset = fb->var.yoffset;
+	fb->var.xoffset = var->xoffset;
+	fb->var.yoffset = var->yoffset;
 	ret = dev->ctrl->refresh(dev);
 	if (ret) {
+		fb->var.xoffset = old_xoffset;
+		fb->var.yoffset = old_yoffset;
 		printk(KERN_ERR "sprdfb: failed to refresh !!!!\n");
 		return -1;
 	}
@@ -433,13 +441,17 @@ static int sprdfb_check_var(struct fb_var_screeninfo *var, struct fb_info *fb)
 	if ((var->xres != fb->var.xres) ||
 			(var->yres != fb->var.yres) ||
 			(var->xres_virtual != fb->var.xres_virtual) ||
-			(var->yres_virtual != fb->var.yres_virtual) ||
+			(var->yres_virtual < fb->var.yres) ||
+			(var->yres_virtual > fb->var.yres_virtual) ||
 			(var->xoffset != fb->var.xoffset) ||
 #ifndef BIT_PER_PIXEL_SURPPORT
 			(var->bits_per_pixel != fb->var.bits_per_pixel) ||
 #endif
 			(var->grayscale != fb->var.grayscale))
 		return -EINVAL;
+
+	/* Legacy minui may request fewer pages than we allocated. */
+	var->yres_virtual = fb->var.yres_virtual;
 	return 0;
 }
 
