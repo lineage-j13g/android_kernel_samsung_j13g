@@ -3114,18 +3114,20 @@ wl_set_wpa_version(struct net_device *dev, struct cfg80211_connect_params *sme)
 		return BCME_ERROR;
 	}
 
-	if (sme->crypto.wpa_versions & NL80211_WPA_VERSION_1)
+	if (sme->crypto.wpa_versions & NL80211_WPA_VERSION_2) {
+		val = WPA2_AUTH_PSK |
+#ifdef BCMCCX
+			WPA2_AUTH_CCKM |
+#endif
+			WPA2_AUTH_UNSPECIFIED;
+		if (sme->crypto.wpa_versions & NL80211_WPA_VERSION_1)
+			val |= WPA_AUTH_PSK | WPA_AUTH_UNSPECIFIED;
+	} else if (sme->crypto.wpa_versions & NL80211_WPA_VERSION_1)
 		val = WPA_AUTH_PSK |
 #ifdef BCMCCX
 			WPA_AUTH_CCKM |
 #endif
 			WPA_AUTH_UNSPECIFIED;
-	else if (sme->crypto.wpa_versions & NL80211_WPA_VERSION_2)
-		val = WPA2_AUTH_PSK|
-#ifdef BCMCCX
-			WPA2_AUTH_CCKM |
-#endif
-			WPA2_AUTH_UNSPECIFIED;
 	else
 		val = WPA_AUTH_DISABLED;
 
@@ -3251,29 +3253,34 @@ wl_set_set_cipher(struct net_device *dev, struct cfg80211_connect_params *sme)
 	}
 
 	if (sme->crypto.n_ciphers_pairwise) {
-		switch (sme->crypto.ciphers_pairwise[0]) {
-		case WLAN_CIPHER_SUITE_WEP40:
-		case WLAN_CIPHER_SUITE_WEP104:
-			pval = WEP_ENABLED;
-			break;
-		case WLAN_CIPHER_SUITE_TKIP:
-			pval = TKIP_ENABLED;
-			break;
-		case WLAN_CIPHER_SUITE_CCMP:
-		case WLAN_CIPHER_SUITE_AES_CMAC:
-			pval = AES_ENABLED;
-			break;
+		int _ci;
+		for (_ci = 0; _ci < sme->crypto.n_ciphers_pairwise; _ci++) {
+			switch (sme->crypto.ciphers_pairwise[_ci]) {
+			case WLAN_CIPHER_SUITE_WEP40:
+			case WLAN_CIPHER_SUITE_WEP104:
+				pval |= WEP_ENABLED;
+				break;
+			case WLAN_CIPHER_SUITE_TKIP:
+				pval |= TKIP_ENABLED;
+				break;
+			case WLAN_CIPHER_SUITE_CCMP:
+			case WLAN_CIPHER_SUITE_AES_CMAC:
+				pval |= AES_ENABLED;
+				break;
 #ifdef BCMWAPI_WPI
-		case WLAN_CIPHER_SUITE_SMS4:
-			val = SMS4_ENABLED;
-			pval = SMS4_ENABLED;
-			break;
+			case WLAN_CIPHER_SUITE_SMS4:
+				val = SMS4_ENABLED;
+				pval |= SMS4_ENABLED;
+				break;
 #endif
-		default:
-			WL_ERR(("invalid cipher pairwise (%d)\n",
-				sme->crypto.ciphers_pairwise[0]));
-			return -EINVAL;
+			default:
+				WL_ERR(("invalid cipher pairwise (%d)\n",
+					sme->crypto.ciphers_pairwise[_ci]));
+				return -EINVAL;
+			}
 		}
+		if ((pval & AES_ENABLED) && (pval & TKIP_ENABLED))
+			pval = AES_ENABLED;
 	}
 #if defined(BCMSUP_4WAY_HANDSHAKE) && defined(WLAN_AKM_SUITE_FT_8021X)
 	/* Ensure in-dongle supplicant is turned on when FBT wants to do the 4-way
