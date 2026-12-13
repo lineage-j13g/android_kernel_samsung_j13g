@@ -23,6 +23,7 @@ CFLAGS_REMOVE_irq_work.o = -pg
 endif
 
 obj-y += sched/
+obj-y += membarrier.o
 obj-y += power/
 obj-y += cpu/
 

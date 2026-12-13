@@ -590,3 +590,18 @@ void user_shm_unlock(size_t size, struct user_struct *user)
 	spin_unlock(&shmlock_user_lock);
 	free_uid(user);
 }
+
+/*
+ * mlock2 (Linux 4.4). MLOCK_ONFAULT asks to lock pages only once they are
+ * faulted in; this kernel has no lock-on-fault state, so it locks and
+ * populates the whole range, which gives the caller a superset of the
+ * requested guarantee.
+ */
+#define MLOCK_ONFAULT_ABI	0x01
+
+SYSCALL_DEFINE3(mlock2, unsigned long, start, size_t, len, int, flags)
+{
+	if (flags & ~MLOCK_ONFAULT_ABI)
+		return -EINVAL;
+	return sys_mlock(start, len);
+}

@@ -423,3 +423,32 @@ out:
 	up_write(&current->mm->mmap_sem);
 	return error;
 }
+
+/*
+ * Memory protection keys (Linux 4.9). ARMv7 has none: as on upstream
+ * kernels without ARCH_HAS_PKEYS, only the default key 0 (or -1, "no
+ * change") is accepted by pkey_mprotect, pkey_alloc reports that no key is
+ * free and pkey_free rejects every key.
+ */
+SYSCALL_DEFINE4(pkey_mprotect, unsigned long, start, size_t, len,
+		unsigned long, prot, int, pkey)
+{
+	if (pkey != -1 && pkey != 0)
+		return -EINVAL;
+	return sys_mprotect(start, len, prot);
+}
+
+SYSCALL_DEFINE2(pkey_alloc, unsigned long, flags, unsigned long, init_val)
+{
+	if (flags)
+		return -EINVAL;
+	/* PKEY_DISABLE_ACCESS | PKEY_DISABLE_WRITE */
+	if (init_val & ~0x3UL)
+		return -EINVAL;
+	return -ENOSPC;
+}
+
+SYSCALL_DEFINE1(pkey_free, int, pkey)
+{
+	return -EINVAL;
+}

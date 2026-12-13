@@ -389,12 +389,67 @@
 		CALL(sys_process_vm_writev)
 		CALL(sys_kcmp)
 		CALL(sys_finit_module)
-		CALL(sys_ni_syscall)		/* 380: sched_setattr */
-		CALL(sys_ni_syscall)		/* 381: sched_getattr */
+/* 380 */	CALL(sys_sched_setattr)
+		CALL(sys_sched_getattr)		/* 381 */
 		CALL(sys_renameat2)		/* 382 */
-		CALL(sys_ni_syscall)		/* 383: seccomp */
-/* 384 */	CALL(sys_getrandom)
-		CALL(sys_memfd_create)
+		CALL(sys_seccomp)		/* 383 */
+		CALL(sys_getrandom)		/* 384 */
+/* 385 */	CALL(sys_memfd_create)
+		CALL(sys_ni_syscall)		/* 386: bpf */
+		CALL(sys_execveat)		/* 387 */
+		CALL(sys_ni_syscall)		/* 388: userfaultfd */
+		CALL(sys_membarrier)		/* 389 */
+/* 390 */	CALL(sys_mlock2)
+		CALL(sys_copy_file_range)		/* 391 */
+		CALL(sys_preadv2)		/* 392 */
+		CALL(sys_pwritev2)		/* 393 */
+		CALL(sys_pkey_mprotect)		/* 394 */
+/* 395 */	CALL(sys_pkey_alloc)
+		CALL(sys_pkey_free)		/* 396 */
+		CALL(sys_statx)		/* 397 */
+		CALL(sys_ni_syscall)		/* 398: rseq */
+		CALL(sys_ni_syscall)		/* 399: io_pgetevents */
+		CALL(sys_ni_syscall)		/* 400: migrate_pages */
+		CALL(sys_ni_syscall)		/* 401: kexec_file_load */
+		CALL(sys_ni_syscall)		/* 402: unused */
+		CALL(sys_ni_syscall)		/* 403: clock_gettime64 */
+		CALL(sys_ni_syscall)		/* 404: clock_settime64 */
+		CALL(sys_ni_syscall)		/* 405: clock_adjtime64 */
+		CALL(sys_ni_syscall)		/* 406: clock_getres_time64 */
+		CALL(sys_ni_syscall)		/* 407: clock_nanosleep_time64 */
+		CALL(sys_ni_syscall)		/* 408: timer_gettime64 */
+		CALL(sys_ni_syscall)		/* 409: timer_settime64 */
+		CALL(sys_ni_syscall)		/* 410: timerfd_gettime64 */
+		CALL(sys_ni_syscall)		/* 411: timerfd_settime64 */
+		CALL(sys_ni_syscall)		/* 412: utimensat_time64 */
+		CALL(sys_ni_syscall)		/* 413: pselect6_time64 */
+		CALL(sys_ni_syscall)		/* 414: ppoll_time64 */
+		CALL(sys_ni_syscall)		/* 415: unused */
+		CALL(sys_ni_syscall)		/* 416: io_pgetevents_time64 */
+		CALL(sys_ni_syscall)		/* 417: recvmmsg_time64 */
+		CALL(sys_ni_syscall)		/* 418: mq_timedsend_time64 */
+		CALL(sys_ni_syscall)		/* 419: mq_timedreceive_time64 */
+		CALL(sys_ni_syscall)		/* 420: semtimedop_time64 */
+		CALL(sys_ni_syscall)		/* 421: rt_sigtimedwait_time64 */
+		CALL(sys_ni_syscall)		/* 422: futex_time64 */
+		CALL(sys_ni_syscall)		/* 423: sched_rr_get_interval_time64 */
+		CALL(sys_ni_syscall)		/* 424: pidfd_send_signal */
+		CALL(sys_ni_syscall)		/* 425: io_uring_setup */
+		CALL(sys_ni_syscall)		/* 426: io_uring_enter */
+		CALL(sys_ni_syscall)		/* 427: io_uring_register */
+		CALL(sys_ni_syscall)		/* 428: open_tree */
+		CALL(sys_ni_syscall)		/* 429: move_mount */
+		CALL(sys_ni_syscall)		/* 430: fsopen */
+		CALL(sys_ni_syscall)		/* 431: fsconfig */
+		CALL(sys_ni_syscall)		/* 432: fsmount */
+		CALL(sys_ni_syscall)		/* 433: fspick */
+		CALL(sys_ni_syscall)		/* 434: pidfd_open */
+		CALL(sys_ni_syscall)		/* 435: clone3 */
+		CALL(sys_close_range)		/* 436 */
+		CALL(sys_openat2)		/* 437 */
+		CALL(sys_ni_syscall)		/* 438: pidfd_getfd */
+		CALL(sys_faccessat2)		/* 439 */
+		CALL(sys_ni_syscall)		/* 440: process_madvise */
 #ifndef syscalls_counted
 .equ syscalls_padding, ((NR_syscalls + 3) & ~3) - NR_syscalls
 #define syscalls_counted

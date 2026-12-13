@@ -443,6 +443,8 @@ struct mm_struct {
 	int first_nid;
 #endif
 	struct uprobes_state uprobes_state;
+	/* membarrier(2) registrations; inherited by fork, cleared by exec. */
+	unsigned int membarrier_state;
 };
 
 /* first nid will either be a valid NID or one of these values */

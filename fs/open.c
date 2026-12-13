@@ -34,6 +34,10 @@
 
 #include "internal.h"
 
+#ifndef AT_EACCESS
+#define AT_EACCESS	0x200	/* faccessat2: test with the effective ids */
+#endif
+
 int do_truncate2(struct vfsmount *mnt, struct dentry *dentry, loff_t length,
 		unsigned int time_attrs, struct file *filp)
 {
@@ -305,10 +309,16 @@ SYSCALL_DEFINE4(fallocate, int, fd, int, mode, loff_t, offset, loff_t, len)
  * We do this by temporarily clearing all FS-related capabilities and
  * switching the fsuid/fsgid around to the real ones.
  */
-SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
+/*
+ * faccessat with the flags argument of faccessat2 (Linux 5.8):
+ * AT_EACCESS checks with the effective ids instead of the real ones,
+ * AT_SYMLINK_NOFOLLOW and AT_EMPTY_PATH work as for the stat calls.
+ */
+static long do_faccessat(int dfd, const char __user *filename, int mode,
+			 int flags)
 {
-	const struct cred *old_cred;
-	struct cred *override_cred;
+	const struct cred *old_cred = NULL;
+	struct cred *override_cred = NULL;
 	struct path path;
 	struct inode *inode;
 	struct vfsmount *mnt;
@@ -317,6 +327,17 @@ SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
 
 	if (mode & ~S_IRWXO)	/* where's F_OK, X_OK, W_OK, R_OK? */
 		return -EINVAL;
+
+	if (flags & ~(AT_EACCESS | AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
+		return -EINVAL;
+
+	if (flags & AT_SYMLINK_NOFOLLOW)
+		lookup_flags &= ~LOOKUP_FOLLOW;
+	if (flags & AT_EMPTY_PATH)
+		lookup_flags |= LOOKUP_EMPTY;
+
+	if (flags & AT_EACCESS)
+		goto retry;
 
 	override_cred = prepare_creds();
 	if (!override_cred)
@@ -378,9 +399,22 @@ out_path_release:
 		goto retry;
 	}
 out:
-	revert_creds(old_cred);
-	put_cred(override_cred);
+	if (override_cred) {
+		revert_creds(old_cred);
+		put_cred(override_cred);
+	}
 	return res;
+}
+
+SYSCALL_DEFINE3(faccessat, int, dfd, const char __user *, filename, int, mode)
+{
+	return do_faccessat(dfd, filename, mode, 0);
+}
+
+SYSCALL_DEFINE4(faccessat2, int, dfd, const char __user *, filename, int, mode,
+		int, flags)
+{
+	return do_faccessat(dfd, filename, mode, flags);
 }
 
 SYSCALL_DEFINE2(access, const char __user *, filename, int, mode)
@@ -1069,3 +1103,120 @@ int nonseekable_open(struct inode *inode, struct file *filp)
 }
 
 EXPORT_SYMBOL(nonseekable_open);
+
+/*
+ * openat2 (Linux 5.6). struct open_how is the userspace ABI; the RESOLVE_*
+ * path walk restrictions are not implemented on this kernel, so only
+ * resolve == 0 is accepted (callers retry with openat on EINVAL/ENOSYS).
+ */
+struct open_how_abi {
+	__u64 flags;
+	__u64 mode;
+	__u64 resolve;
+};
+
+#define OPEN_HOW_SIZE_VER0	24
+
+#ifdef __O_TMPFILE
+#define __O_TMPFILE_ABI		__O_TMPFILE
+#else
+#define __O_TMPFILE_ABI		0
+#endif
+
+#define VALID_OPEN_FLAGS_ABI \
+	(O_RDONLY | O_WRONLY | O_RDWR | O_CREAT | O_EXCL | O_NOCTTY | \
+	 O_TRUNC | O_APPEND | O_NONBLOCK | O_DSYNC | FASYNC | O_DIRECT | \
+	 O_LARGEFILE | O_DIRECTORY | O_NOFOLLOW | O_NOATIME | O_CLOEXEC | \
+	 O_PATH | __O_SYNC | __O_TMPFILE_ABI)
+
+SYSCALL_DEFINE4(openat2, int, dfd, const char __user *, filename,
+		struct open_how_abi __user *, how, size_t, usize)
+{
+	struct open_how_abi tmp;
+	size_t i;
+
+	if (usize < OPEN_HOW_SIZE_VER0)
+		return -EINVAL;
+	if (usize > PAGE_SIZE)
+		return -E2BIG;
+	/* Bytes past the structure we know must be zero (copy_struct_from_user). */
+	for (i = sizeof(tmp); i < usize; i++) {
+		char c;
+
+		if (get_user(c, (const char __user *)how + i))
+			return -EFAULT;
+		if (c)
+			return -E2BIG;
+	}
+	if (copy_from_user(&tmp, how, sizeof(tmp)))
+		return -EFAULT;
+
+	if (tmp.flags & ~(__u64)VALID_OPEN_FLAGS_ABI)
+		return -EINVAL;
+	if (tmp.resolve)
+		return -EINVAL;
+	/* The mode only makes sense when a file can be created. */
+	if (!(tmp.flags & (O_CREAT | __O_TMPFILE_ABI)) && tmp.mode)
+		return -EINVAL;
+	if (tmp.mode & ~(__u64)S_IALLUGO)
+		return -EINVAL;
+
+	if (force_o_largefile())
+		tmp.flags |= O_LARGEFILE;
+
+	return do_sys_open(dfd, filename, (int)tmp.flags, (umode_t)tmp.mode);
+}
+
+/*
+ * close_range (Linux 5.9): close or mark close-on-exec every descriptor in
+ * [fd, max_fd]. CLOSE_RANGE_UNSHARE first gives the caller a private file
+ * table, as unshare(CLONE_FILES) does.
+ */
+#define CLOSE_RANGE_UNSHARE_ABI	(1U << 1)
+#define CLOSE_RANGE_CLOEXEC_ABI	(1U << 2)
+
+SYSCALL_DEFINE3(close_range, unsigned int, fd, unsigned int, max_fd,
+		unsigned int, flags)
+{
+	struct files_struct *files;
+	unsigned int max_open;
+	int ret;
+
+	if (flags & ~(CLOSE_RANGE_UNSHARE_ABI | CLOSE_RANGE_CLOEXEC_ABI))
+		return -EINVAL;
+	if (fd > max_fd)
+		return -EINVAL;
+
+	if (flags & CLOSE_RANGE_UNSHARE_ABI) {
+		ret = sys_unshare(CLONE_FILES);
+		if (ret)
+			return ret;
+	}
+
+	files = current->files;
+	rcu_read_lock();
+	max_open = files_fdtable(files)->max_fds;
+	rcu_read_unlock();
+	if (max_open == 0)
+		return 0;
+	if (max_fd >= max_open)
+		max_fd = max_open - 1;
+
+	for (; fd <= max_fd; fd++) {
+		if (flags & CLOSE_RANGE_CLOEXEC_ABI) {
+			struct file *file = fget_raw(fd);
+
+			if (!file)
+				continue;
+			fput(file);
+			sys_fcntl(fd, F_SETFD, FD_CLOEXEC);
+		} else {
+			/* EBADF for holes in the range is expected. */
+			sys_close(fd);
+		}
+		if (fd == UINT_MAX)
+			break;
+		cond_resched();
+	}
+	return 0;
+}

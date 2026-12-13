@@ -1231,3 +1231,142 @@ COMPAT_SYSCALL_DEFINE4(sendfile64, int, out_fd, int, in_fd,
 	return do_sendfile(out_fd, in_fd, NULL, count, 0);
 }
 #endif
+
+/*
+ * preadv2/pwritev2 (Linux 4.6). No RWF_* flag is supported on this kernel,
+ * so a non-zero flags word fails with EOPNOTSUPP as on kernels that do not
+ * know the requested flag. An offset of -1 means "use the file position".
+ */
+SYSCALL_DEFINE6(preadv2, unsigned long, fd, const struct iovec __user *, vec,
+		unsigned long, vlen, unsigned long, pos_l, unsigned long, pos_h,
+		int, flags)
+{
+	loff_t pos = pos_from_hilo(pos_h, pos_l);
+
+	if (flags)
+		return -EOPNOTSUPP;
+	if (pos == -1)
+		return sys_readv(fd, vec, vlen);
+	return sys_preadv(fd, vec, vlen, pos_l, pos_h);
+}
+
+SYSCALL_DEFINE6(pwritev2, unsigned long, fd, const struct iovec __user *, vec,
+		unsigned long, vlen, unsigned long, pos_l, unsigned long, pos_h,
+		int, flags)
+{
+	loff_t pos = pos_from_hilo(pos_h, pos_l);
+
+	if (flags)
+		return -EOPNOTSUPP;
+	if (pos == -1)
+		return sys_writev(fd, vec, vlen);
+	return sys_pwritev(fd, vec, vlen, pos_l, pos_h);
+}
+
+/*
+ * copy_file_range (Linux 4.5) between regular files, done in the kernel
+ * through splice like the generic fallback of later kernels.
+ */
+SYSCALL_DEFINE6(copy_file_range, int, fd_in, loff_t __user *, off_in,
+		int, fd_out, loff_t __user *, off_out,
+		size_t, len, unsigned int, flags)
+{
+	struct fd f_in, f_out;
+	struct inode *inode_in, *inode_out;
+	loff_t pos_in, pos_out;
+	ssize_t ret = -EBADF;
+
+	if (flags != 0)
+		return -EINVAL;
+
+	f_in = fdget(fd_in);
+	if (!f_in.file)
+		goto out2;
+	f_out = fdget(fd_out);
+	if (!f_out.file)
+		goto out1;
+
+	ret = -EBADF;
+	if (!(f_in.file->f_mode & FMODE_READ) ||
+	    !(f_out.file->f_mode & FMODE_WRITE) ||
+	    (f_out.file->f_flags & O_APPEND))
+		goto out;
+
+	inode_in = file_inode(f_in.file);
+	inode_out = file_inode(f_out.file);
+	ret = -EISDIR;
+	if (S_ISDIR(inode_in->i_mode) || S_ISDIR(inode_out->i_mode))
+		goto out;
+	ret = -EINVAL;
+	if (!S_ISREG(inode_in->i_mode) || !S_ISREG(inode_out->i_mode))
+		goto out;
+
+	ret = -EFAULT;
+	if (off_in) {
+		if (copy_from_user(&pos_in, off_in, sizeof(loff_t)))
+			goto out;
+	} else {
+		pos_in = f_in.file->f_pos;
+	}
+	if (off_out) {
+		if (copy_from_user(&pos_out, off_out, sizeof(loff_t)))
+			goto out;
+	} else {
+		pos_out = f_out.file->f_pos;
+	}
+
+	ret = -EINVAL;
+	if (pos_in < 0 || pos_out < 0)
+		goto out;
+	/* Overlapping ranges of the same file are rejected, as upstream. */
+	if (inode_in == inode_out && len &&
+	    pos_out + (loff_t)len > pos_in && pos_in + (loff_t)len > pos_out)
+		goto out;
+
+	ret = 0;
+	if (len == 0)
+		goto out;
+
+	ret = rw_verify_area(READ, f_in.file, &pos_in, len);
+	if (ret < 0)
+		goto out;
+	len = ret;
+	ret = rw_verify_area(WRITE, f_out.file, &pos_out, len);
+	if (ret < 0)
+		goto out;
+	len = ret;
+
+	/* do_splice_from() takes the write freeze protection itself. */
+	ret = do_splice_direct(f_in.file, &pos_in, f_out.file, &pos_out,
+			       len > MAX_RW_COUNT ? MAX_RW_COUNT : len, 0);
+
+	if (ret > 0) {
+		fsnotify_access(f_in.file);
+		add_rchar(current, ret);
+		fsnotify_modify(f_out.file);
+		add_wchar(current, ret);
+	}
+	inc_syscr(current);
+	inc_syscw(current);
+
+	if (ret > 0) {
+		if (off_in) {
+			if (copy_to_user(off_in, &pos_in, sizeof(loff_t)))
+				ret = -EFAULT;
+		} else {
+			f_in.file->f_pos = pos_in;
+		}
+		if (off_out) {
+			if (copy_to_user(off_out, &pos_out, sizeof(loff_t)))
+				ret = -EFAULT;
+		} else {
+			f_out.file->f_pos = pos_out;
+		}
+	}
+out:
+	fdput(f_out);
+out1:
+	fdput(f_in);
+out2:
+	return ret;
+}

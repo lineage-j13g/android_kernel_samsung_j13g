@@ -4213,6 +4213,158 @@ out_unlock:
 	return retval;
 }
 
+/*
+ * sched_setattr/sched_getattr (Linux 3.14). struct sched_attr is the
+ * userspace ABI. SCHED_DEADLINE and the utilization clamps don't exist on
+ * this kernel and are refused with EINVAL; everything else maps onto
+ * sched_setscheduler() and set_user_nice().
+ */
+struct sched_attr_abi {
+	u32 size;
+	u32 sched_policy;
+	u64 sched_flags;
+	s32 sched_nice;
+	u32 sched_priority;
+	u64 sched_runtime;
+	u64 sched_deadline;
+	u64 sched_period;
+};
+
+#define SCHED_ATTR_SIZE_VER0		48
+#define SCHED_FLAG_RESET_ON_FORK_ABI	0x01
+#define SCHED_DEADLINE_ABI		6
+
+static int sched_copy_attr_abi(struct sched_attr_abi __user *uattr,
+			       struct sched_attr_abi *attr)
+{
+	u32 size;
+	u32 i;
+
+	if (get_user(size, &uattr->size))
+		return -EFAULT;
+	/* ABI compatibility quirk: */
+	if (!size)
+		size = SCHED_ATTR_SIZE_VER0;
+	if (size < SCHED_ATTR_SIZE_VER0 || size > PAGE_SIZE)
+		goto err_size;
+	/* A newer userspace may pass a larger structure: its tail must be zero. */
+	for (i = sizeof(*attr); i < size; i++) {
+		unsigned char c;
+
+		if (get_user(c, (unsigned char __user *)uattr + i))
+			return -EFAULT;
+		if (c)
+			goto err_size;
+	}
+	memset(attr, 0, sizeof(*attr));
+	if (copy_from_user(attr, uattr, min_t(u32, size, sizeof(*attr))))
+		return -EFAULT;
+	attr->size = size;
+	return 0;
+
+err_size:
+	put_user(sizeof(*attr), &uattr->size);
+	return -E2BIG;
+}
+
+SYSCALL_DEFINE3(sched_setattr, pid_t, pid, struct sched_attr_abi __user *, uattr,
+		unsigned int, flags)
+{
+	struct sched_attr_abi attr;
+	struct sched_param param;
+	struct task_struct *p;
+	int policy, retval;
+
+	if (!uattr || pid < 0 || flags)
+		return -EINVAL;
+
+	retval = sched_copy_attr_abi(uattr, &attr);
+	if (retval)
+		return retval;
+
+	if (attr.sched_policy == SCHED_DEADLINE_ABI)
+		return -EINVAL;
+	if (attr.sched_flags & ~(u64)SCHED_FLAG_RESET_ON_FORK_ABI)
+		return -EINVAL;
+	if (attr.sched_policy > SCHED_IDLE)
+		return -EINVAL;
+
+	policy = attr.sched_policy;
+	if (attr.sched_flags & SCHED_FLAG_RESET_ON_FORK_ABI)
+		policy |= SCHED_RESET_ON_FORK;
+	param.sched_priority = attr.sched_priority;
+
+	rcu_read_lock();
+	retval = -ESRCH;
+	p = find_process_by_pid(pid);
+	if (!p)
+		goto out_unlock;
+	get_task_struct(p);
+	rcu_read_unlock();
+
+	retval = sched_setscheduler(p, policy, &param);
+	if (!retval && !rt_policy(attr.sched_policy)) {
+		long nice = clamp_t(long, attr.sched_nice, -20, 19);
+
+		if (nice != TASK_NICE(p)) {
+			if (nice < TASK_NICE(p) && !can_nice(p, nice))
+				retval = -EPERM;
+			else
+				retval = security_task_setnice(p, nice);
+			if (!retval)
+				set_user_nice(p, nice);
+		}
+	}
+	put_task_struct(p);
+	return retval;
+
+out_unlock:
+	rcu_read_unlock();
+	return retval;
+}
+
+SYSCALL_DEFINE4(sched_getattr, pid_t, pid, struct sched_attr_abi __user *, uattr,
+		unsigned int, usize, unsigned int, flags)
+{
+	struct sched_attr_abi attr = {
+		.size = sizeof(struct sched_attr_abi),
+	};
+	struct task_struct *p;
+	int retval;
+
+	if (!uattr || pid < 0 || flags ||
+	    usize > PAGE_SIZE || usize < SCHED_ATTR_SIZE_VER0)
+		return -EINVAL;
+
+	rcu_read_lock();
+	p = find_process_by_pid(pid);
+	retval = -ESRCH;
+	if (!p)
+		goto out_unlock;
+
+	retval = security_task_getscheduler(p);
+	if (retval)
+		goto out_unlock;
+
+	attr.sched_policy = p->policy;
+	if (p->sched_reset_on_fork)
+		attr.sched_flags |= SCHED_FLAG_RESET_ON_FORK_ABI;
+	if (rt_policy(p->policy))
+		attr.sched_priority = p->rt_priority;
+	else
+		attr.sched_nice = TASK_NICE(p);
+	rcu_read_unlock();
+
+	/* Copy what both sides know; the caller sees our size in attr.size. */
+	usize = min_t(unsigned int, usize, sizeof(attr));
+	attr.size = usize;
+	return copy_to_user(uattr, &attr, usize) ? -EFAULT : 0;
+
+out_unlock:
+	rcu_read_unlock();
+	return retval;
+}
+
 long sched_setaffinity(pid_t pid, const struct cpumask *in_mask)
 {
 	cpumask_var_t cpus_allowed, new_mask;

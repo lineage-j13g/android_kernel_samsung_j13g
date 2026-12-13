@@ -490,3 +490,89 @@ void inode_set_bytes(struct inode *inode, loff_t bytes)
 }
 
 EXPORT_SYMBOL(inode_set_bytes);
+
+/*
+ * statx (Linux 4.11). The layout below is the userspace ABI from
+ * include/uapi/linux/stat.h of later kernels; it is kept private here so
+ * that exported headers don't clash with libc's own definition.
+ */
+struct statx_timestamp_abi {
+	__s64	tv_sec;
+	__u32	tv_nsec;
+	__s32	__reserved;
+};
+
+struct statx_abi {
+	__u32	stx_mask;
+	__u32	stx_blksize;
+	__u64	stx_attributes;
+	__u32	stx_nlink;
+	__u32	stx_uid;
+	__u32	stx_gid;
+	__u16	stx_mode;
+	__u16	__spare0[1];
+	__u64	stx_ino;
+	__u64	stx_size;
+	__u64	stx_blocks;
+	__u64	stx_attributes_mask;
+	struct statx_timestamp_abi stx_atime;
+	struct statx_timestamp_abi stx_btime;
+	struct statx_timestamp_abi stx_ctime;
+	struct statx_timestamp_abi stx_mtime;
+	__u32	stx_rdev_major;
+	__u32	stx_rdev_minor;
+	__u32	stx_dev_major;
+	__u32	stx_dev_minor;
+	__u64	__spare2[14];
+};
+
+#define STATX_BASIC_STATS_ABI	0x000007ffU
+#define STATX__RESERVED_ABI	0x80000000U
+#define AT_STATX_SYNC_TYPE_ABI	0x6000
+
+SYSCALL_DEFINE5(statx, int, dfd, const char __user *, filename,
+		unsigned int, flags, unsigned int, mask,
+		struct statx_abi __user *, buffer)
+{
+	struct statx_abi tmp;
+	struct kstat stat;
+	int error;
+
+	if (mask & STATX__RESERVED_ABI)
+		return -EINVAL;
+	if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT | AT_EMPTY_PATH |
+		      AT_STATX_SYNC_TYPE_ABI))
+		return -EINVAL;
+	if ((flags & AT_STATX_SYNC_TYPE_ABI) == AT_STATX_SYNC_TYPE_ABI)
+		return -EINVAL;
+
+	/* The sync mode is a hint; this kernel always does a plain getattr. */
+	error = vfs_fstatat(dfd, filename, &stat,
+			    flags & ~AT_STATX_SYNC_TYPE_ABI);
+	if (error)
+		return error;
+
+	memset(&tmp, 0, sizeof(tmp));
+	/* Everything but the birth time, which 3.10 does not track. */
+	tmp.stx_mask = STATX_BASIC_STATS_ABI;
+	tmp.stx_blksize = stat.blksize;
+	tmp.stx_nlink = stat.nlink;
+	tmp.stx_uid = from_kuid_munged(current_user_ns(), stat.uid);
+	tmp.stx_gid = from_kgid_munged(current_user_ns(), stat.gid);
+	tmp.stx_mode = stat.mode;
+	tmp.stx_ino = stat.ino;
+	tmp.stx_size = stat.size;
+	tmp.stx_blocks = stat.blocks;
+	tmp.stx_atime.tv_sec = stat.atime.tv_sec;
+	tmp.stx_atime.tv_nsec = stat.atime.tv_nsec;
+	tmp.stx_ctime.tv_sec = stat.ctime.tv_sec;
+	tmp.stx_ctime.tv_nsec = stat.ctime.tv_nsec;
+	tmp.stx_mtime.tv_sec = stat.mtime.tv_sec;
+	tmp.stx_mtime.tv_nsec = stat.mtime.tv_nsec;
+	tmp.stx_rdev_major = MAJOR(stat.rdev);
+	tmp.stx_rdev_minor = MINOR(stat.rdev);
+	tmp.stx_dev_major = MAJOR(stat.dev);
+	tmp.stx_dev_minor = MINOR(stat.dev);
+
+	return copy_to_user(buffer, &tmp, sizeof(tmp)) ? -EFAULT : 0;
+}

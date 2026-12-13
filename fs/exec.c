@@ -1878,6 +1878,74 @@ SYSCALL_DEFINE3(execve,
 	}
 	return error;
 }
+
+/*
+ * execveat (Linux 3.19). 3.10's exec path only takes a path name, so a
+ * descriptor-relative or AT_EMPTY_PATH execution goes through the
+ * /proc/self/fd magic link of the descriptor, which reaches the same file
+ * (deleted files and memfds included).
+ */
+SYSCALL_DEFINE5(execveat,
+		int, fd, const char __user *, filename,
+		const char __user *const __user *, argv,
+		const char __user *const __user *, envp,
+		int, flags)
+{
+	char *name, *path;
+	int error;
+
+	if (flags & ~(AT_SYMLINK_NOFOLLOW | AT_EMPTY_PATH))
+		return -EINVAL;
+
+	name = strndup_user(filename, PATH_MAX);
+	if (IS_ERR(name))
+		return PTR_ERR(name);
+
+	if (!name[0] && !(flags & AT_EMPTY_PATH)) {
+		error = -ENOENT;
+		goto out_name;
+	}
+
+	if (name[0] != '/' && fd != AT_FDCWD) {
+		struct file *file = fget_raw(fd);
+
+		if (!file) {
+			error = -EBADF;
+			goto out_name;
+		}
+		fput(file);
+		if (name[0])
+			path = kasprintf(GFP_KERNEL, "/proc/self/fd/%d/%s", fd, name);
+		else
+			path = kasprintf(GFP_KERNEL, "/proc/self/fd/%d", fd);
+	} else {
+		path = kstrdup(name, GFP_KERNEL);
+	}
+	if (!path) {
+		error = -ENOMEM;
+		goto out_name;
+	}
+
+	if ((flags & AT_SYMLINK_NOFOLLOW) && name[0]) {
+		struct path p;
+
+		error = kern_path(path, 0, &p);
+		if (error)
+			goto out_path;
+		error = S_ISLNK(p.dentry->d_inode->i_mode) ? -ELOOP : 0;
+		path_put(&p);
+		if (error)
+			goto out_path;
+	}
+
+	error = do_execve(path, argv, envp);
+out_path:
+	kfree(path);
+out_name:
+	kfree(name);
+	return error;
+}
+
 #ifdef CONFIG_COMPAT
 asmlinkage long compat_sys_execve(const char __user * filename,
 	const compat_uptr_t __user * argv,
