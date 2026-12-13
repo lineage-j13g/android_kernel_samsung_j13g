@@ -152,13 +152,12 @@ static int erofs_read_superblock(struct super_block *sb)
 
 	memcpy(&sb->s_uuid, dsb->uuid, sizeof(dsb->uuid));
 
-	ret = strlcpy(sbi->volume_name, dsb->volume_name,
-		      sizeof(dsb->volume_name));
-	if (ret < 0) {	/* -E2BIG */
-		erofs_err(sb, "bad volume name without NIL terminator");
+	if (!memchr(dsb->volume_name, '\0', sizeof(dsb->volume_name))) {
+		erofs_err(sb, "bad volume name without NUL terminator");
 		ret = -EFSCORRUPTED;
 		goto out;
 	}
+	memcpy(sbi->volume_name, dsb->volume_name, sizeof(sbi->volume_name));
 	ret = 0;
 out:
 	kunmap_atomic(data);
