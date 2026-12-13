@@ -782,13 +782,13 @@ static const u32 __wl_cipher_suites[] = {
 	WLAN_CIPHER_SUITE_WEP104,
 	WLAN_CIPHER_SUITE_TKIP,
 	WLAN_CIPHER_SUITE_CCMP,
-	WLAN_CIPHER_SUITE_AES_CMAC,
 #ifdef BCMWAPI_WPI
 	WLAN_CIPHER_SUITE_SMS4,
 #endif
 #if defined(WLFBT) && defined(WLAN_CIPHER_SUITE_PMK)
 	WLAN_CIPHER_SUITE_PMK,
 #endif
+	WLAN_CIPHER_SUITE_AES_CMAC,
 };
 
 #ifdef WL_CFG80211_GON_COLLISION
@@ -3066,37 +3066,30 @@ static s32 wl_cfg80211_leave_ibss(struct wiphy *wiphy, struct net_device *dev)
 #ifdef MFP
 static int wl_cfg80211_get_rsn_capa(bcm_tlv_t *wpa2ie, u8* capa)
 {
-	u16 suite_count;
-	wpa_suite_mcast_t *mcast;
-	wpa_suite_ucast_t *ucast;
-	u16 len;
-	wpa_suite_auth_key_mgmt_t *mgmt;
+	const u8 *pos;
+	size_t remaining;
+	unsigned int list;
 
-	if (!wpa2ie)
-		return -1;
-
-	len = wpa2ie->len;
-	mcast = (wpa_suite_mcast_t *)&wpa2ie->data[WPA2_VERSION_LEN];
-	if ((len -= WPA_SUITE_LEN) <= 0)
+	if (!wpa2ie || wpa2ie->len < WPA2_VERSION_LEN + WPA_SUITE_LEN)
 		return BCME_BADLEN;
-	ucast = (wpa_suite_ucast_t *)&mcast[1];
-	suite_count = ltoh16_ua(&ucast->count);
-	if ((suite_count > NL80211_MAX_NR_CIPHER_SUITES) ||
-		(len -= (WPA_IE_SUITE_COUNT_LEN +
-		(WPA_SUITE_LEN * suite_count))) <= 0)
+	pos = wpa2ie->data + WPA2_VERSION_LEN + WPA_SUITE_LEN;
+	remaining = wpa2ie->len - WPA2_VERSION_LEN - WPA_SUITE_LEN;
+	/* Skip the counted pairwise cipher and key management lists. */
+	for (list = 0; list < 2; list++) {
+		u16 count;
+		if (remaining < WPA_IE_SUITE_COUNT_LEN)
+			return BCME_BADLEN;
+		count = ltoh16_ua(pos);
+		pos += WPA_IE_SUITE_COUNT_LEN;
+		remaining -= WPA_IE_SUITE_COUNT_LEN;
+		if (count > remaining / WPA_SUITE_LEN)
+			return BCME_BADLEN;
+		pos += count * WPA_SUITE_LEN;
+		remaining -= count * WPA_SUITE_LEN;
+	}
+	if (remaining < RSN_CAP_LEN)
 		return BCME_BADLEN;
-
-	mgmt = (wpa_suite_auth_key_mgmt_t *)&ucast->list[suite_count];
-	suite_count = ltoh16_ua(&mgmt->count);
-
-	if ((suite_count > NL80211_MAX_NR_CIPHER_SUITES) ||
-		(len -= (WPA_IE_SUITE_COUNT_LEN +
-		(WPA_SUITE_LEN * suite_count))) >= RSN_CAP_LEN) {
-		capa[0] = *(u8 *)&mgmt->list[suite_count];
-		capa[1] = *((u8 *)&mgmt->list[suite_count] + 1);
-	} else
-		return BCME_BADLEN;
-
+	memcpy(capa, pos, RSN_CAP_LEN);
 	return 0;
 }
 #endif /* MFP */
@@ -7587,6 +7580,10 @@ static s32 wl_setup_wiphy(struct wireless_dev *wdev, struct device *sdiofunc_dev
 	wdev->wiphy->signal_type = CFG80211_SIGNAL_TYPE_MBM;
 	wdev->wiphy->cipher_suites = __wl_cipher_suites;
 	wdev->wiphy->n_cipher_suites = ARRAY_SIZE(__wl_cipher_suites);
+#ifdef BCM43430_CHIP
+	/* Publish BIP only after the loaded firmware confirms support. */
+	wdev->wiphy->n_cipher_suites--;
+#endif
 	wdev->wiphy->max_remain_on_channel_duration = 5000;
 	wdev->wiphy->mgmt_stypes = wl_cfg80211_default_mgmt_stypes;
 #ifndef WL_POWERSAVE_DISABLED
@@ -11272,6 +11269,17 @@ static s32 __wl_cfg80211_up(struct bcm_cfg80211 *cfg)
 	err = dhd_config_dongle(cfg);
 	if (unlikely(err))
 		return err;
+
+#ifdef BCM43430_CHIP
+	{
+		s32 mode = 0;
+		s32 mfp_err = wldev_iovar_getint_bsscfg(ndev, "mfp", &mode, 0);
+		wdev->wiphy->n_cipher_suites = ARRAY_SIZE(__wl_cipher_suites) -
+			(mfp_err != BCME_OK);
+		if (mfp_err && mfp_err != BCME_UNSUPPORTED)
+			WL_ERR(("Could not query MFP capability (%d)\n", mfp_err));
+	}
+#endif
 
 	err = wl_config_ifmode(cfg, ndev, wdev->iftype);
 	if (unlikely(err && err != -EINPROGRESS)) {

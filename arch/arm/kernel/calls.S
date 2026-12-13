@@ -393,6 +393,8 @@
 		CALL(sys_ni_syscall)		/* 381: sched_getattr */
 		CALL(sys_renameat2)		/* 382 */
 		CALL(sys_ni_syscall)		/* 383: seccomp */
+/* 384 */	CALL(sys_getrandom)
+		CALL(sys_memfd_create)
 #ifndef syscalls_counted
 .equ syscalls_padding, ((NR_syscalls + 3) & ~3) - NR_syscalls
 #define syscalls_counted

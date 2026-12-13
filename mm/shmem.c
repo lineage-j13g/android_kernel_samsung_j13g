@@ -28,6 +28,7 @@
 #include <linux/ramfs.h>
 #include <linux/pagemap.h>
 #include <linux/file.h>
+#include <linux/syscalls.h>
 #include <linux/mm.h>
 #include <linux/export.h>
 #include <linux/swap.h>
@@ -3036,6 +3037,41 @@ put_memory:
 	return res;
 }
 EXPORT_SYMBOL_GPL(shmem_file_setup);
+
+/*
+ * Unsealed subset of Linux memfd_create. ART uses this for app JIT
+ * caches. Reject sealing flags so callers can use their existing fallbacks.
+ */
+SYSCALL_DEFINE2(memfd_create, const char __user *, uname, unsigned int, flags)
+{
+	const unsigned int mfd_cloexec = 1U;
+	char name[NAME_MAX + 1] = "memfd:";
+	const size_t prefix = sizeof("memfd:") - 1;
+	struct file *file;
+	long length;
+	int fd;
+
+	if (flags & ~mfd_cloexec)
+		return -EINVAL;
+	length = strncpy_from_user(name + prefix, uname, sizeof(name) - prefix);
+	if (length < 0)
+		return length;
+	if (length >= sizeof(name) - prefix)
+		return -EINVAL;
+
+	fd = get_unused_fd_flags(flags & mfd_cloexec ? O_CLOEXEC : 0);
+	if (fd < 0)
+		return fd;
+	file = shmem_file_setup(name, 0, VM_NORESERVE);
+	if (IS_ERR(file)) {
+		put_unused_fd(fd);
+		return PTR_ERR(file);
+	}
+	file->f_mode |= FMODE_LSEEK | FMODE_PREAD | FMODE_PWRITE;
+	file->f_flags |= O_LARGEFILE;
+	fd_install(fd, file);
+	return fd;
+}
 
 void shmem_set_file(struct vm_area_struct *vma, struct file *file)
 {

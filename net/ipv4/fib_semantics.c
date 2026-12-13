@@ -625,6 +625,7 @@ static int fib_check_nh(struct fib_config *cfg, struct fib_info *fi,
 		}
 		rcu_read_lock();
 		{
+			struct fib_table *table = NULL;
 			struct flowi4 fl4 = {
 				.daddr = nh->nh_gw,
 				.flowi4_scope = cfg->fc_scope + 1,
@@ -634,7 +635,13 @@ static int fib_check_nh(struct fib_config *cfg, struct fib_info *fi,
 			/* It is not necessary, but requires a bit of thinking */
 			if (fl4.flowi4_scope < RT_SCOPE_LINK)
 				fl4.flowi4_scope = RT_SCOPE_LINK;
-			err = fib_lookup(net, &fl4, &res);
+			/* Validate gateways in the route's own table first. */
+			if (cfg->fc_table && cfg->fc_table != RT_TABLE_MAIN)
+				table = fib_get_table(net, cfg->fc_table);
+			if (!table || fib_table_lookup(table, &fl4, &res, FIB_LOOKUP_NOREF))
+				err = fib_lookup(net, &fl4, &res);
+			else
+				err = 0;
 			if (err) {
 				rcu_read_unlock();
 				return err;
