@@ -102,7 +102,18 @@ static unsigned int aksm_minfree_warn = 30720; //120MB
 static unsigned int aksm_minfree_critical = 10240; //40MB
 
 unsigned int  check_mem_status(void);
+#ifdef CONFIG_ANDROID_LOW_MEMORY_KILLER
 extern int get_minfree_high_value(void);
+#else
+/*
+ * No in-kernel lowmemorykiller (lmkd kills from userspace on PSI events):
+ * use the lowmemorykiller's own default top minfree level, 16384 pages.
+ */
+static inline int get_minfree_high_value(void)
+{
+	return 16 * 1024;
+}
+#endif
 void set_AKSM_level(void);
 #endif  // CONFIG_ADAPTIVE_KSM
 
