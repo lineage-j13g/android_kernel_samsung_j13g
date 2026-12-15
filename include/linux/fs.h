@@ -32,6 +32,8 @@
 #include <asm/byteorder.h>
 #include <uapi/linux/fs.h>
 
+struct fscrypt_info;
+struct fscrypt_operations;
 struct export_operations;
 struct hd_geometry;
 struct iovec;
@@ -608,6 +610,10 @@ struct inode {
 	atomic_t		i_readcount; /* struct files open RO */
 #endif
 	void			*i_private; /* fs or device private pointer */
+
+#if IS_ENABLED(CONFIG_FS_ENCRYPTION)
+	struct fscrypt_info	*i_crypt_info;
+#endif
 };
 
 static inline int inode_unhashed(struct inode *inode)
@@ -1250,6 +1256,8 @@ struct super_block {
 	const struct xattr_handler **s_xattr;
 
 	struct list_head	s_inodes;	/* all inodes */
+
+	const struct fscrypt_operations	*s_cop;
 	struct hlist_bl_head	s_anon;		/* anonymous dentries for (nfs) exporting */
 	struct list_head	s_mounts;	/* list of mounts; _not_ for fs use */
 	/* s_dentry_lru, s_nr_dentry_unused protected by dcache.c lru locks */
