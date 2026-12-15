@@ -263,6 +263,7 @@ static inline void lru_cache_add_file(struct page *page)
 }
 
 /* linux/mm/vmscan.c */
+extern int isolate_lru_page(struct page *page);
 extern unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
 					gfp_t gfp_mask, nodemask_t *mask);
 extern int __isolate_lru_page(struct page *page, isolate_mode_t mode);

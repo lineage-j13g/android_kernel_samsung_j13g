@@ -1086,6 +1086,60 @@ unsigned long reclaim_clean_pages_from_list(struct zone *zone,
 	return ret;
 }
 
+#ifdef CONFIG_PROCESS_RECLAIM
+/*
+ * Reclaim pages isolated from one process's page tables (/proc/PID/reclaim).
+ * The 3.10 shrink_page_list() works on one zone at a time, so split the
+ * list by zone first. Pages that cannot be reclaimed go back to the LRU.
+ */
+unsigned long reclaim_pages_from_list(struct list_head *page_list)
+{
+	struct scan_control sc = {
+		.gfp_mask = GFP_KERNEL,
+		.priority = DEF_PRIORITY,
+		.may_writepage = 1,
+		.may_unmap = 1,
+		.may_swap = 1,
+	};
+	unsigned long nr_reclaimed = 0;
+	unsigned long dummy1, dummy2;
+	struct page *page, *next;
+
+	while (!list_empty(page_list)) {
+		LIST_HEAD(zone_list);
+		struct zone *zone = page_zone(lru_to_page(page_list));
+		unsigned long nr_anon = 0, nr_file = 0;
+
+		list_for_each_entry_safe(page, next, page_list, lru) {
+			if (page_zone(page) != zone)
+				continue;
+			ClearPageActive(page);
+			if (page_is_file_cache(page))
+				nr_file++;
+			else
+				nr_anon++;
+			list_move(&page->lru, &zone_list);
+		}
+
+		nr_reclaimed += shrink_page_list(&zone_list, zone, &sc,
+				TTU_UNMAP|TTU_IGNORE_ACCESS,
+				&dummy1, &dummy2, true);
+
+		while (!list_empty(&zone_list)) {
+			page = lru_to_page(&zone_list);
+			list_del(&page->lru);
+			putback_lru_page(page);
+		}
+
+		/* The walker counted every page as isolated, freed or not. */
+		mod_zone_page_state(zone, NR_ISOLATED_ANON, -(long)nr_anon);
+		mod_zone_page_state(zone, NR_ISOLATED_FILE, -(long)nr_file);
+	}
+
+	return nr_reclaimed;
+}
+#endif
+
 /*
  * Attempt to remove the specified page from its LRU.  Only take this page
  * if it is of the appropriate PageActive status.  Pages which are being

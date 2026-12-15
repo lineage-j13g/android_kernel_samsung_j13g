@@ -3304,6 +3304,7 @@ CONFIG_SEC_THERMISTOR=y
 
 # RTCC v3: off on Android 12, lmkd and kswapd manage zram (as on gtelwifi)
 CONFIG_SWAP=y
+CONFIG_PROCESS_RECLAIM=y
 CONFIG_ZSMALLOC=y
 CONFIG_ZRAM=y
 CONFIG_ZRAM_LZ4_COMPRESS=y

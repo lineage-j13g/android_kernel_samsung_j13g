@@ -541,6 +541,23 @@ config ZPOOL
 	  Compressed memory storage API.  This allows using either zbud or
 	  zsmalloc.
 
+config PROCESS_RECLAIM
+	bool "Enable process reclaim"
+	depends on PROC_FS && SWAP
+	default n
+	help
+	  Reclaim the memory of one process through /proc/PID/reclaim:
+
+	  (echo file > /proc/PID/reclaim) reclaims file-backed pages only.
+	  (echo anon > /proc/PID/reclaim) reclaims anonymous pages only.
+	  (echo all > /proc/PID/reclaim) reclaims all pages.
+	  (echo addr size-byte > /proc/PID/reclaim) reclaims pages in
+	  (addr, addr + size-bytes) of the process.
+
+	  Android 11+ uses it for cached-app compaction when the kernel has
+	  no process_madvise(MADV_PAGEOUT). Only pages mapped by this process
+	  alone are reclaimed.
+
 config ZSMALLOC
 	tristate "Memory allocator for compressed pages"
 	depends on MMU
