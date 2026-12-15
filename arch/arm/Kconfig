@@ -1624,6 +1624,10 @@ config HZ
 		ARCH_S5PV210 || ARCH_EXYNOS4
 	default AT91_TIMER_HZ if ARCH_AT91
 	default SHMOBILE_TIMER_HZ if ARCH_SHMOBILE
+	# Spreadtrum SC8830: 250 Hz gives the scheduler and the interactive
+	# governor 4 ms instead of 10 ms resolution. The 32 kHz event timer
+	# programs LATCH = 131 (250.1 Hz) in periodic mode.
+	default 250 if ARCH_SC
 	default 100
 
 config SCHED_HRTICK
