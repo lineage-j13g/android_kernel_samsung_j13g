@@ -22,6 +22,7 @@
 #include <linux/init.h>
 #include <linux/notifier.h>
 #include <linux/cpufreq.h>
+#include <linux/cpufreq_times.h>
 #include <linux/delay.h>
 #include <linux/interrupt.h>
 #include <linux/spinlock.h>
@@ -301,8 +302,10 @@ void __cpufreq_notify_transition(struct cpufreq_policy *policy,
 		trace_cpu_frequency(freqs->new, freqs->cpu);
 		srcu_notifier_call_chain(&cpufreq_transition_notifier_list,
 				CPUFREQ_POSTCHANGE, freqs);
-		if (likely(policy) && likely(policy->cpu == freqs->cpu))
+		if (likely(policy) && likely(policy->cpu == freqs->cpu)) {
 			policy->cur = freqs->new;
+			cpufreq_times_record_transition(policy, freqs->new);
+		}
 		break;
 	}
 }
@@ -947,6 +950,8 @@ static int cpufreq_add_dev(struct device *dev, struct subsys_interface *sif)
 
 	/* related cpus should atleast have policy->cpus */
 	cpumask_or(policy->related_cpus, policy->related_cpus, policy->cpus);
+
+	cpufreq_times_create_policy(policy);
 
 	/*
 	 * affected cpus must always be the one, which are online. We aren't
