@@ -316,3 +316,10 @@ ssize_t  wake_unlock_store(struct kobject *kobj, struct kobj_attribute *attr,
 void request_suspend_state(suspend_state_t state);
 suspend_state_t get_suspend_state(void);
 #endif
+
+/* suspend.c: let a "mem" write wait for the suspend it requested */
+extern void pm_suspend_cycle_done(int error);
+extern int pm_suspend_cycle_begin(void);
+extern void pm_suspend_cycle_kick(void);
+extern int pm_suspend_cycle_wait(int start, bool (*cancelled)(void),
+				 long timeout);

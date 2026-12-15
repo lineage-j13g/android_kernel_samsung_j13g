@@ -23,6 +23,8 @@
 #include <linux/slab.h>
 #include <linux/export.h>
 #include <linux/suspend.h>
+#include <linux/wakeup_reason.h>
+#include <linux/wait.h>
 #include <linux/syscore_ops.h>
 #include <linux/ftrace.h>
 #include <linux/rtc.h>
@@ -380,10 +382,63 @@ int pm_suspend(suspend_state_t state)
 	if (error) {
 		suspend_stats.fail++;
 		dpm_save_failed_errno(error);
+		log_suspend_abort_reason("Suspend attempt failed: %d", error);
 	} else {
 		suspend_stats.success++;
 	}
 	pm_suspend_marker("exit");
+	pm_suspend_cycle_done(error);
 	return error;
 }
 EXPORT_SYMBOL(pm_suspend);
+
+/*
+ * Android 8+ expects writing "mem" to /sys/power/state to suspend and
+ * return after resume (or fail). With CONFIG_EARLYSUSPEND the write only
+ * requests suspend and returns at once, so Android's SystemSuspend loop
+ * spun every 100 ms reporting "resumed from suspend". Let the write wait
+ * for the suspend attempt the request leads to.
+ */
+static DECLARE_WAIT_QUEUE_HEAD(suspend_cycle_wq);
+static atomic_t suspend_cycles = ATOMIC_INIT(0);
+static int last_cycle_error;
+
+void pm_suspend_cycle_done(int error)
+{
+	last_cycle_error = error;
+	smp_wmb();
+	atomic_inc(&suspend_cycles);
+	wake_up_all(&suspend_cycle_wq);
+}
+
+/* wake "mem" writers so they can see that "on" was requested */
+void pm_suspend_cycle_kick(void)
+{
+	wake_up_all(&suspend_cycle_wq);
+}
+
+int pm_suspend_cycle_begin(void)
+{
+	return atomic_read(&suspend_cycles);
+}
+
+/*
+ * Wait until a suspend attempt after @start completed, or until userspace
+ * asked for "on" again. Returns 0 after a successful suspend/resume, the
+ * attempt's error, -EBUSY when nothing suspended within @timeout (kernel
+ * wakelocks held, or "on" requested), or -EINTR/-ERESTARTSYS on a signal.
+ */
+int pm_suspend_cycle_wait(int start, bool (*cancelled)(void), long timeout)
+{
+	long ret;
+
+	ret = wait_event_interruptible_timeout(suspend_cycle_wq,
+			atomic_read(&suspend_cycles) != start || cancelled(),
+			timeout);
+	if (ret < 0)
+		return ret;
+	if (atomic_read(&suspend_cycles) == start)
+		return -EBUSY;
+	smp_rmb();
+	return last_cycle_error;
+}

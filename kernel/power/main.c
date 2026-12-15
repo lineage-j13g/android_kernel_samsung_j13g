@@ -343,6 +343,14 @@ static suspend_state_t decode_state(const char *buf, size_t n)
 	return PM_SUSPEND_ON;
 }
 
+#if defined(CONFIG_SUSPEND) && defined(CONFIG_EARLYSUSPEND)
+/* "on" was requested while a "mem" write waited for suspend */
+static bool suspend_cancelled(void)
+{
+	return get_suspend_state() == PM_SUSPEND_ON;
+}
+#endif
+
 static ssize_t state_store(struct kobject *kobj, struct kobj_attribute *attr,
 			   const char *buf, size_t n)
 {
@@ -372,8 +380,21 @@ static ssize_t state_store(struct kobject *kobj, struct kobj_attribute *attr,
 		if (*s && len == strlen(*s) && !strncmp(buf, *s, len)) {
 #ifdef CONFIG_EARLYSUSPEND
 			if (state == PM_SUSPEND_ON || valid_state(state)) {
+				int cycle = pm_suspend_cycle_begin();
+
 				error = 0;
 				request_suspend_state(state);
+				/*
+				 * Android's SystemSuspend expects the write to
+				 * return after resume: wait for the suspend
+				 * the request leads to (5 s at most, then
+				 * -EBUSY so that it backs off).
+				 */
+				if (state != PM_SUSPEND_ON)
+					error = pm_suspend_cycle_wait(cycle,
+						suspend_cancelled, 5 * HZ);
+				else
+					pm_suspend_cycle_kick();
 				break;
 			}
 #else
