@@ -847,7 +847,13 @@ void psi_task_change(struct task_struct *task, int clear, int set)
 		if (state_mask & group->poll_states)
 			psi_schedule_poll_work(group, 1);
 
-		if (wake_clock && !delayed_work_pending(&group->avgs_work))
+		/*
+		 * 3.10 creates system_wq in an early_initcall, after the
+		 * first kernel threads already run; the averaging clock is
+		 * simply started by the first task change after that.
+		 */
+		if (wake_clock && likely(system_wq) &&
+		    !delayed_work_pending(&group->avgs_work))
 			schedule_delayed_work(&group->avgs_work, PSI_FREQ);
 	}
 }
