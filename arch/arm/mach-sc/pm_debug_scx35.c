@@ -18,6 +18,9 @@
 #include <linux/io.h>
 #include <linux/delay.h>
 #include <linux/wakelock.h>
+#include <linux/wakeup_reason.h>
+#include <linux/irq.h>
+#include <linux/irqdesc.h>
 #include <linux/kthread.h>
 #include <linux/debugfs.h>
 #include <mach/pm_debug.h>
@@ -53,6 +56,8 @@ static u32 sprd_hard_irq[SPRD_HARD_INTERRUPT_NUM]= {0, };
 static u32 sprd_irqs_sts[SPRD_INTC_NUM] = {0, };
 static int is_wakeup = 0;
 static int irq_status = 0;
+/* raw INTC status of the last wake, for /sys/kernel/wakeup_reasons */
+static u32 last_raw_sts[4];
 //static int hard_irq_status[SPRD_INTC_NUM] = {0, };
 static int sleep_mode = SLP_MODE_NON;
 static char * sleep_mode_str[]  = {
@@ -141,12 +146,16 @@ void hard_irq_set(void)
 	sprd_irqs_sts[0] = __raw_readl(INT_IRQ_STS);
 	sprd_irqs_sts[1] = __raw_readl(INT_FIQ_STS);
 	irq_status = __raw_readl(INTCV0_IRQ_RAW);
+	last_raw_sts[0] = irq_status;
 	parse_hard_irq(irq_status, 0);
 	irq_status = __raw_readl(INTCV1_IRQ_RAW);
+	last_raw_sts[1] = irq_status;
 	parse_hard_irq(irq_status, 1);
 	irq_status = __raw_readl(INTCV2_IRQ_RAW);
+	last_raw_sts[2] = irq_status;
 	parse_hard_irq(irq_status, 2);
 	irq_status = __raw_readl(INTCV3_IRQ_RAW);
+	last_raw_sts[3] = irq_status;
 	parse_hard_irq(irq_status, 3);
 }
 void print_int_status(void)
@@ -178,11 +187,44 @@ void print_int_status(void)
 #define IRQ_2		(1<<2)
 
 #define REG_GPIO_MIS            (0x0020)
+/*
+ * Report the interrupts pending at wake-up to /sys/kernel/wakeup_reasons.
+ * Wake-enabled ones are the wake source; if none of them is pending, report
+ * everything that was (better than "unknown" for Android's stats).
+ */
+static void log_wakeup_irqs(void)
+{
+	int intc, bit, pass, logged = 0;
+
+	for (pass = 0; pass < 2 && !logged; pass++) {
+		for (intc = 0; intc < 4; intc++) {
+			u32 val = last_raw_sts[intc];
+
+			while (val) {
+				int irq;
+				struct irq_desc *desc;
+
+				bit = __ffs(val);
+				val &= ~(1u << bit);
+				irq = SCI_IRQ(32 * intc + bit);
+				desc = irq_to_desc(irq);
+				if (pass == 0 && !(desc && desc->action &&
+				    irqd_is_wakeup_set(&desc->irq_data)))
+					continue;
+				log_wakeup_reason(irq);
+				logged++;
+			}
+		}
+	}
+}
+
 void print_hard_irq_inloop(int ret)
 {
 	unsigned int i, j, val;
 	unsigned int ana_sts;
 	unsigned int gpio_irq[GPIO_GROUP_NUM];
+
+	log_wakeup_irqs();
 
 	if(sprd_irqs_sts[0] != 0)
 		printk("%c#:INTC0: %08x\n", ret?'S':'F', sprd_irqs_sts[0]);
