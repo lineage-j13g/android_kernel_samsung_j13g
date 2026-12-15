@@ -411,6 +411,32 @@ config TASK_XACCT
 
 	  Say N if unsure.
 
+config PSI
+	bool "Pressure stall information tracking"
+	help
+	  Collect metrics that indicate how overcommitted the CPU, memory,
+	  and IO capacity are in the system.
+
+	  If you say Y here, the kernel will create /proc/pressure/ with the
+	  pressure statistics files cpu, memory, and io. These will indicate
+	  the share of walltime in which some or all tasks in the system are
+	  delayed due to contention of the respective resource. Writing a
+	  trigger ("some|full <stall us> <window us>") and polling for
+	  POLLPRI notifies userspace (Android's lmkd) of memory pressure.
+
+	  This 3.10 backport is system-wide only (no cgroup2 pressure files).
+
+	  Say N if unsure.
+
+config PSI_DEFAULT_DISABLED
+	bool "Require boot parameter to enable pressure stall information tracking"
+	default n
+	depends on PSI
+	help
+	  If set, pressure stall information tracking will be disabled
+	  per default but can be enabled through passing psi=1 on the
+	  kernel commandline during boot.
+
 config TASK_IO_ACCOUNTING
 	bool "Enable per-task storage I/O accounting"
 	depends on TASK_XACCT

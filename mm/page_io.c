@@ -15,6 +15,7 @@
 #include <linux/gfp.h>
 #include <linux/pagemap.h>
 #include <linux/swap.h>
+#include <linux/psi.h>
 #include <linux/bio.h>
 #include <linux/swapops.h>
 #include <linux/buffer_head.h>
@@ -317,7 +318,7 @@ out:
 	return ret;
 }
 
-int swap_readpage(struct page *page)
+static int __swap_readpage(struct page *page)
 {
 	struct bio *bio;
 	int ret = 0;
@@ -350,6 +351,22 @@ int swap_readpage(struct page *page)
 	count_vm_event(PSWPIN);
 	submit_bio(READ, bio);
 out:
+	return ret;
+}
+
+/*
+ * Count swap-ins as memory stalls (psi), as Linux 5.x does. With zram the
+ * read completes synchronously, so this covers the decompression too.
+ */
+int swap_readpage(struct page *page)
+{
+	unsigned long pflags;
+	int ret;
+
+	psi_memstall_enter(&pflags);
+	ret = __swap_readpage(page);
+	psi_memstall_leave(&pflags);
+
 	return ret;
 }
 
