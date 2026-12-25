@@ -107,6 +107,7 @@ struct sprd_rtc {
 	u32			base;
 	int			irq;
 	bool			valid;
+	time64_t		start;	/* when the counters were zero */
 };
 
 /*
@@ -229,6 +230,7 @@ static int sprd_rtc_get_secs(struct sprd_rtc *rtc, enum sprd_rtc_reg_types type,
 
 	day = val & SPRD_RTC_DAY_MASK;
 	*secs = (((time64_t)(day * 24) + hour) * 60 + min) * 60 + sec;
+	*secs += rtc->start;
 	return 0;
 }
 
@@ -240,7 +242,7 @@ static int sprd_rtc_set_secs(struct sprd_rtc *rtc, enum sprd_rtc_reg_types type,
 	int ret, rem;
 
 	/* convert seconds to RTC time format */
-	day = div_s64_rem(secs, 86400, &rem);
+	day = div_s64_rem(secs - rtc->start, 86400, &rem);
 	hour = rem / 3600;
 	rem -= hour * 3600;
 	min = rem / 60;
@@ -579,6 +581,7 @@ static int sprd_rtc_probe(struct platform_device *pdev)
 {
 	struct device_node *node = pdev->dev.of_node;
 	struct sprd_rtc *rtc;
+	u32 start_year;
 	int ret;
 
 	rtc = devm_kzalloc(&pdev->dev, sizeof(*rtc), GFP_KERNEL);
@@ -632,8 +635,11 @@ static int sprd_rtc_probe(struct platform_device *pdev)
 	}
 
 	rtc->rtc->ops = &sprd_rtc_ops;
-	rtc->rtc->range_min = 0;
-	rtc->rtc->range_max = 5662310399LL;
+	/* share the count with firmware that starts it in another year */
+	if (!of_property_read_u32(node, "sprd,start-year", &start_year))
+		rtc->start = mktime64(start_year, 1, 1, 0, 0, 0);
+	rtc->rtc->range_min = rtc->start;
+	rtc->rtc->range_max = rtc->start + 5662310399LL;
 	ret = rtc_register_device(rtc->rtc);
 	if (ret) {
 		dev_err(&pdev->dev, "failed to register rtc device\n");

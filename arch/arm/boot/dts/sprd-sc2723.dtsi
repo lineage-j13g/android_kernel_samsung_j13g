@@ -5,6 +5,8 @@
 	pmic_rtc: rtc@80 {
 		compatible = "sprd,sc2731-rtc";
 		reg = <0x80>;
+		/* as the vendor kernels count */
+		sprd,start-year = <2012>;
 		interrupt-parent = <&pmic>;
 		interrupts = <2 IRQ_TYPE_LEVEL_HIGH>;
 	};
