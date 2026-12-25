@@ -73,14 +73,27 @@ static SPRD_MUX_CLK(emmc_sel, "emmc-sel", sd_parents, 0x54, 0, 2, 0);
 static SPRD_COMP_CLK(sdio0_sel, "sdio0-sel", sd_parents, 0x48,
 		     0, 2, 8, 3, 0);
 
+static const char * const i2c_parents[] = {
+	"ext-26m", "clk-48m", "clk-51m2", "clk-153m6"
+};
+static SPRD_COMP_CLK(i2c0_sel, "i2c0-sel", i2c_parents, 0x78, 0, 2, 8, 3, 0);
+static SPRD_COMP_CLK(i2c1_sel, "i2c1-sel", i2c_parents, 0x7c, 0, 2, 8, 3, 0);
+static SPRD_COMP_CLK(i2c2_sel, "i2c2-sel", i2c_parents, 0x80, 0, 2, 8, 3, 0);
+static SPRD_COMP_CLK(i2c3_sel, "i2c3-sel", i2c_parents, 0x84, 0, 2, 8, 3, 0);
+
 static struct sprd_clk_common *scx30g_ap_clks[] = {
-	&emmc_sel.common, &sdio0_sel.common,
+	&emmc_sel.common, &sdio0_sel.common, &i2c0_sel.common,
+	&i2c1_sel.common, &i2c2_sel.common, &i2c3_sel.common,
 };
 
 static struct clk_hw_onecell_data scx30g_ap_clk_hws = {
 	.hws = {
 		[CLK_EMMC_SEL]	= &emmc_sel.common.hw,
 		[CLK_SDIO0_SEL]	= &sdio0_sel.common.hw,
+		[CLK_I2C0_SEL]	= &i2c0_sel.common.hw,
+		[CLK_I2C1_SEL]	= &i2c1_sel.common.hw,
+		[CLK_I2C2_SEL]	= &i2c2_sel.common.hw,
+		[CLK_I2C3_SEL]	= &i2c3_sel.common.hw,
 	},
 	.num = CLK_AP_CLK_NUM,
 };
@@ -141,8 +154,12 @@ static SPRD_SC_GATE_CLK(emmc_clk, "emmc", "emmc-sel", 0x00, SC_OFFSET,
 static SPRD_SC_GATE_CLK(spinlock_eb, "spinlock-eb", "ext-26m", 0x00, SC_OFFSET,
 			BIT(13), CLK_IS_CRITICAL, 0);
 
+static SPRD_SC_GATE_CLK(usb_eb, "usb-eb", "ext-26m", 0x00, SC_OFFSET,
+			BIT(4), 0, 0);
+
 static struct sprd_clk_common *scx30g_ap_ahb_gates[] = {
 	&sdio0_clk.common, &emmc_clk.common, &spinlock_eb.common,
+	&usb_eb.common,
 };
 
 static struct clk_hw_onecell_data scx30g_ap_ahb_gate_hws = {
@@ -150,6 +167,7 @@ static struct clk_hw_onecell_data scx30g_ap_ahb_gate_hws = {
 		[CLK_SDIO0]		= &sdio0_clk.common.hw,
 		[CLK_EMMC]		= &emmc_clk.common.hw,
 		[CLK_SPINLOCK_EB]	= &spinlock_eb.common.hw,
+		[CLK_USB_EB]		= &usb_eb.common.hw,
 	},
 	.num = CLK_AP_AHB_GATE_NUM,
 };
@@ -173,9 +191,19 @@ UART_GATE(1, 14);
 UART_GATE(2, 15);
 UART_GATE(3, 16);
 
+#define I2C_GATE(_n, _bit)						\
+	static SPRD_SC_GATE_CLK(i2c##_n##_clk, "i2c" #_n,		\
+				"i2c" #_n "-sel", 0x00, SC_OFFSET,	\
+				BIT(_bit), CLK_SET_RATE_PARENT, 0)
+I2C_GATE(0, 8);
+I2C_GATE(1, 9);
+I2C_GATE(2, 10);
+I2C_GATE(3, 11);
+
 static struct sprd_clk_common *scx30g_ap_apb_gates[] = {
 	&uart0_clk.common, &uart1_clk.common, &uart2_clk.common,
-	&uart3_clk.common,
+	&uart3_clk.common, &i2c0_clk.common, &i2c1_clk.common,
+	&i2c2_clk.common, &i2c3_clk.common,
 };
 
 static struct clk_hw_onecell_data scx30g_ap_apb_gate_hws = {
@@ -184,6 +212,10 @@ static struct clk_hw_onecell_data scx30g_ap_apb_gate_hws = {
 		[CLK_UART1]	= &uart1_clk.common.hw,
 		[CLK_UART2]	= &uart2_clk.common.hw,
 		[CLK_UART3]	= &uart3_clk.common.hw,
+		[CLK_I2C0]	= &i2c0_clk.common.hw,
+		[CLK_I2C1]	= &i2c1_clk.common.hw,
+		[CLK_I2C2]	= &i2c2_clk.common.hw,
+		[CLK_I2C3]	= &i2c3_clk.common.hw,
 	},
 	.num = CLK_AP_APB_GATE_NUM,
 };
