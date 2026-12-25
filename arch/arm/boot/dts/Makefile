@@ -908,6 +908,11 @@ dtb-$(CONFIG_ARCH_SPEAR3XX) += \
 	spear320-hmi.dtb
 dtb-$(CONFIG_ARCH_SPEAR6XX) += \
 	spear600-evb.dtb
+dtb-$(CONFIG_ARCH_SPRD) += \
+	sprd-sc7727s-samsung-wvga-r00.dtb \
+	sprd-sc7727s-samsung-wvga-r00-4gb.dtb \
+	sprd-sc7727s-samsung-wvga-r01.dtb \
+	sprd-sc7727s-samsung-wvga-r02.dtb
 dtb-$(CONFIG_ARCH_STI) += \
 	stih407-b2120.dtb \
 	stih410-b2120.dtb \

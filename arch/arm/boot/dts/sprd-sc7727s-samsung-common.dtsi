@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: GPL-2.0
+/* What Samsung phones on the SC7727S share, whatever their panel or keys */
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/input/input.h>
+
+#include "sprd-sc7727s.dtsi"
+#include "sprd-sc2723.dtsi"
+
+/ {
+	chosen {
+		stdout-path = "serial1:115200n8";
+	};
+
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x80000000 0x20000000>;
+	};
+
+	reserved-memory {
+		#address-cells = <1>;
+		#size-cells = <1>;
+		ranges;
+
+		/* the boot loader's log ring: must stay mapped */
+		bootlog@86b00000 {
+			reg = <0x86b00000 0x100000>;
+		};
+
+		cp_shared: cp-shared@87800000 {
+			reg = <0x87800000 0x240000>;
+			no-map;
+		};
+
+		cp_firmware: cp-firmware@88000000 {
+			reg = <0x88000000 0x1c00000>;
+			no-map;
+		};
+
+		framebuffer_mem: framebuffer@9effc000 {
+			reg = <0x9effc000 0x465000>;
+			no-map;
+		};
+
+		ramoops@9f500000 {
+			compatible = "ramoops";
+			reg = <0x9f500000 0x80000>;
+			record-size = <0x10000>;
+			console-size = <0x40000>;
+			no-map;
+		};
+	};
+
+	reboot-reason@5000300c {
+		compatible = "samsung,sprd-reboot-reason";
+		reg = <0x5000300c 0x8>;
+	};
+};
+
+&uart1 {
+	status = "okay";
+};
+
+&emmc {
+	non-removable;
+	no-sd;
+	no-sdio;
+	max-frequency = <52000000>;
+	cap-mmc-highspeed;
+	mmc-ddr-1_8v;
+	/* VCCQ comes from an LDO that cannot go above 1.95 V */
+	sprd,fixed-1v8-io;
+	sdhci-caps-mask = <0x0 0x03000000>;
+	status = "okay";
+};

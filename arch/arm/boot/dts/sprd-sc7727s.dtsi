@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Spreadtrum SC7727S: SCX30G with two Cortex-A7 cores */
+#include "sprd-scx30g.dtsi"
+
+/ {
+	cpus {
+		#address-cells = <1>;
+		#size-cells = <0>;
+		enable-method = "sprd,scx30g-smp";
+
+		cpu0: cpu@f00 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0xf00>;
+		};
+
+		cpu1: cpu@f01 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a7";
+			reg = <0xf01>;
+		};
+	};
+};

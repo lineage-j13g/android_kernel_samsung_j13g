@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-2.0
+/* Spreadtrum SC2723 PMIC functions; include after sprd-scx30g.dtsi */
+
+&pmic {
+	pmic_rtc: rtc@80 {
+		compatible = "sprd,sc2731-rtc";
+		reg = <0x80>;
+		interrupt-parent = <&pmic>;
+		interrupts = <2 IRQ_TYPE_LEVEL_HIGH>;
+	};
+
+	pmic_eic: gpio@100 {
+		compatible = "sprd,sc27xx-eic";
+		reg = <0x100>;
+		interrupt-parent = <&pmic>;
+		interrupts = <5 IRQ_TYPE_LEVEL_HIGH>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+	};
+
+	reboot {
+		compatible = "sprd,sc2723-reboot";
+	};
+};

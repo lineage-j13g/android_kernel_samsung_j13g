@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Samsung SC7727S phone with a 480x800 panel, three side keys and Home
+ *
+ * Wiring checked against the service schematic.
+ */
+#include "sprd-sc7727s-samsung-common.dtsi"
+
+/ {
+	compatible = "samsung,sc7727s-wvga", "sprd,sc7727s", "sprd,sc8830";
+
+	/* the picture the boot loader leaves on the panel */
+	framebuffer0: framebuffer@9effc000 {
+		compatible = "simple-framebuffer";
+		reg = <0x9effc000 (480 * 800 * 4)>;
+		width = <480>;
+		height = <800>;
+		stride = <(480 * 4)>;
+		format = "a8b8g8r8";
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		power {
+			label = "Power";
+			gpios = <&pmic_eic 2 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_POWER>;
+			debounce-interval = <10>;
+			wakeup-source;
+		};
+
+		/* wired to the PMIC's external reset pin */
+		volume-down {
+			label = "Volume Down";
+			gpios = <&pmic_eic 10 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEDOWN>;
+			debounce-interval = <10>;
+		};
+
+		/* output of a hall sensor: low while a flip cover is closed */
+		flip-cover {
+			label = "Flip Cover";
+			gpios = <&d_gpio 167 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			debounce-interval = <10>;
+			wakeup-source;
+		};
+	};
+};
+
+&keypad {
+	keypad,num-rows = <2>;
+	keypad,num-columns = <3>;
+	debounce-interval = <5>;
+	linux,keymap = <
+		MATRIX_KEY(0, 0, KEY_VOLUMEUP)
+		MATRIX_KEY(0, 1, KEY_HOME)
+		MATRIX_KEY(0, 2, KEY_VOLUMEUP)
+	>;
+	status = "okay";
+};
+
+/* card supply and I/O share one 3.0 V rail, so 1.8 V modes are impossible */
+&sdio0 {
+	cd-gpios = <&d_gpio 71 GPIO_ACTIVE_LOW>;
+	max-frequency = <50000000>;
+	cap-sd-highspeed;
+	no-1-8-v;
+	no-mmc;
+	no-sdio;
+	disable-wp;
+	sdhci-caps-mask = <0x0 0x05000000>;
+	status = "okay";
+};

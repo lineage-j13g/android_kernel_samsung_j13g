@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: GPL-2.0
+/dts-v1/;
+#include "sprd-sc7727s-samsung-wvga.dtsi"
+
+/ {
+	model = "Samsung SC7727S WVGA r01";
+	compatible = "samsung,sc7727s-wvga-r01", "samsung,sc7727s-wvga",
+		     "sprd,sc7727s", "sprd,sc8830";
+	/* how the boot loader picks this tree out of the DT image */
+	sprd,sc-id = <8830 2 0x20000>;
+};
