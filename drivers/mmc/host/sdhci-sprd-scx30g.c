@@ -44,8 +44,9 @@ struct sprd_sdhci {
  * the block layer, and recovery images do.  Nothing gets past this one.
  */
 static bool protect_emmc;
-module_param(protect_emmc, bool, 0444);
-MODULE_PARM_DESC(protect_emmc, "refuse to write to a soldered-on card");
+module_param(protect_emmc, bool, 0644);
+MODULE_PARM_DESC(protect_emmc,
+		 "refuse to write to a soldered-on card (read at probe)");
 
 static struct sprd_sdhci *to_sprd_sdhci(struct sdhci_host *host)
 {
@@ -239,6 +240,14 @@ static int sprd_sdhci_probe(struct platform_device *pdev)
 	ret = mmc_of_parse(host->mmc);
 	if (ret)
 		goto err_clk;
+
+	/*
+	 * SD cards in high-speed mode: with the bit set, the controller moves
+	 * its data edge and every transfer fails its checksum.  The vendor
+	 * driver only sets it for UHS and DDR modes.
+	 */
+	if (mmc_card_is_removable(host->mmc))
+		host->quirks |= SDHCI_QUIRK_NO_HISPD_BIT;
 
 	/* before sdhci_add_host(): a fixed card is only scanned once */
 	if (of_property_read_bool(dev->of_node, "sprd,fixed-1v8-io"))
