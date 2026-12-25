@@ -14,6 +14,7 @@
 #include <linux/delay.h>
 #include <linux/mfd/syscon.h>
 #include <linux/mmc/host.h>
+#include <linux/mmc/mmc.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
@@ -21,6 +22,7 @@
 
 #include <soc/sprd/glb.h>
 
+#include "../core/card.h"
 #include "sdhci-pltfm.h"
 
 #define SPRD_SDHCI_WRITE_DELAY		0x80
@@ -34,7 +36,16 @@
 struct sprd_sdhci {
 	struct clk *clk;
 	u32 delay[3];			/* write, read positive, read negative */
+	void (*request)(struct mmc_host *mmc, struct mmc_request *mrq);
 };
+
+/*
+ * For bringing up a new board: user space can clear every read-only flag of
+ * the block layer, and recovery images do.  Nothing gets past this one.
+ */
+static bool protect_emmc;
+module_param(protect_emmc, bool, 0444);
+MODULE_PARM_DESC(protect_emmc, "refuse to write to a soldered-on card");
 
 static struct sprd_sdhci *to_sprd_sdhci(struct sdhci_host *host)
 {
@@ -168,6 +179,33 @@ static int sprd_sdhci_soft_reset(struct device *dev)
 	return 0;
 }
 
+static void sprd_sdhci_protected_request(struct mmc_host *mmc,
+					 struct mmc_request *mrq)
+{
+	switch (mrq->cmd->opcode) {
+	case MMC_WRITE_BLOCK:
+	case MMC_WRITE_MULTIPLE_BLOCK:
+	case MMC_PROGRAM_CID:
+	case MMC_PROGRAM_CSD:
+	case MMC_SET_WRITE_PROT:
+	case MMC_CLR_WRITE_PROT:
+	case MMC_ERASE_GROUP_START:
+	case MMC_ERASE_GROUP_END:
+	case MMC_ERASE:
+	case MMC_LOCK_UNLOCK:
+		mrq->cmd->error = -EROFS;
+		mmc_request_done(mmc, mrq);
+		return;
+	}
+	to_sprd_sdhci(mmc_priv(mmc))->request(mmc, mrq);
+}
+
+static void sprd_sdhci_init_protected(struct mmc_host *mmc,
+				      struct mmc_card *card)
+{
+	mmc_card_set_readonly(card);
+}
+
 static int sprd_sdhci_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -206,6 +244,13 @@ static int sprd_sdhci_probe(struct platform_device *pdev)
 	if (of_property_read_bool(dev->of_node, "sprd,fixed-1v8-io"))
 		host->mmc_host_ops.start_signal_voltage_switch =
 			sprd_sdhci_fixed_1v8_switch;
+
+	if (protect_emmc && !mmc_card_is_removable(host->mmc)) {
+		dev_warn(dev, "writes are refused (protect_emmc)\n");
+		sprd->request = host->mmc_host_ops.request;
+		host->mmc_host_ops.request = sprd_sdhci_protected_request;
+		host->mmc_host_ops.init_card = sprd_sdhci_init_protected;
+	}
 
 	ret = sdhci_add_host(host);
 	if (ret)
