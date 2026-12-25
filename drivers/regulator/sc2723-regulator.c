@@ -18,6 +18,8 @@
 #include <linux/regulator/of_regulator.h>
 
 #define SC2723_LDO_PD_CTRL	0x814
+#define SC2723_LDO_V_CTRL0	0x818
+#define SC2723_LDO_V_CTRL4	0x828
 #define SC2723_LDO_V_CTRL5	0x82c
 #define SC2723_LDO_V_CTRL6	0x830
 #define SC2723_LDO_V_CTRL9	0x83c
@@ -59,6 +61,10 @@ static const struct regulator_desc sc2723_ldos[] = {
 		   SC2723_LDO_V_CTRL9, 0x00ff),
 	SC2723_LDO("vddsdcore", SC2723_LDO_PD_CTRL, BIT(10),
 		   SC2723_LDO_V_CTRL6, 0xff00),
+	SC2723_LDO("vddsdio", SC2723_LDO_PD_CTRL, BIT(0),
+		   SC2723_LDO_V_CTRL4, 0x00ff),
+	SC2723_LDO("vddwifipa", SC2723_LDO_PD_CTRL, BIT(11),
+		   SC2723_LDO_V_CTRL0, 0x00ff),
 };
 
 static int sc2723_regulator_probe(struct platform_device *pdev)
