@@ -3401,6 +3401,10 @@ void dwc2_hsotg_core_init_disconnected(struct dwc2_hsotg *hsotg,
 	dwc2_writel(hsotg, dwc2_hsotg_ep0_mps(hsotg->eps_out[0]->ep.maxpacket) |
 	       DXEPCTL_USBACTEP, DIEPCTL0);
 
+	/* a core reset clears this */
+	if (hsotg->params.force_b_valid)
+		dwc2_set_bit(hsotg, GOTGCTL, GOTGCTL_BVALOEN | GOTGCTL_BVALOVAL);
+
 	/* clear global NAKs */
 	val = DCTL_CGOUTNAK | DCTL_CGNPINNAK;
 	if (!is_usb_reset)

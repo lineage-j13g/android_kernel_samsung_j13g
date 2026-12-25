@@ -370,6 +370,11 @@ enum dwc2_ep0_state {
  *                      by the driver and are ignored in this
  *                      configuration value.
  * @uframe_sched:       True to enable the microframe scheduler
+ * @force_b_valid:      Report a valid B-session to the core at all times.
+ *			For chips that do not route VBUS to the PHY: without
+ *			it the core ignores the host.
+ *                      0 - No (default)
+ *                      1 - Yes
  * @external_id_pin_ctl: Specifies whether ID pin is handled externally.
  *                      Disable CONIDSTSCHNG controller interrupt in such
  *                      case.
@@ -453,6 +458,7 @@ struct dwc2_core_params {
 	bool reload_ctl;
 	bool uframe_sched;
 	bool external_id_pin_ctl;
+	bool force_b_valid;
 
 	int power_down;
 #define DWC2_POWER_DOWN_PARAM_NONE		0

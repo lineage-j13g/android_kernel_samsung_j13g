@@ -78,6 +78,18 @@ static void dwc2_set_s3c6400_params(struct dwc2_hsotg *hsotg)
 	p->power_down = 0;
 }
 
+static void dwc2_set_sprd_scx30g_params(struct dwc2_hsotg *hsotg)
+{
+	struct dwc2_core_params *p = &hsotg->params;
+
+	p->force_b_valid = true;
+	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
+	p->lpm = false;
+	p->lpm_clock_gating = false;
+	p->besl = false;
+	p->hird_threshold_en = false;
+}
+
 static void dwc2_set_rk_params(struct dwc2_hsotg *hsotg)
 {
 	struct dwc2_core_params *p = &hsotg->params;
@@ -159,6 +171,8 @@ const struct of_device_id dwc2_of_match_table[] = {
 	{ .compatible = "lantiq,arx100-usb", .data = dwc2_set_ltq_params },
 	{ .compatible = "lantiq,xrx200-usb", .data = dwc2_set_ltq_params },
 	{ .compatible = "snps,dwc2" },
+	{ .compatible = "sprd,scx30g-usb",
+	  .data = dwc2_set_sprd_scx30g_params },
 	{ .compatible = "samsung,s3c6400-hsotg",
 	  .data = dwc2_set_s3c6400_params },
 	{ .compatible = "amlogic,meson8-usb",
