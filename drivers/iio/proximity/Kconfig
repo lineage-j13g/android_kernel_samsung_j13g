@@ -20,6 +20,12 @@ endmenu
 
 menu "Proximity and distance sensors"
 
+config CM36672P
+	tristate "Capella CM36672P proximity sensor"
+	depends on I2C
+	help
+	  Say Y here for the Capella CM36672P proximity sensor.
+
 config ISL29501
 	tristate "Intersil ISL29501 Time Of Flight sensor"
 	depends on I2C

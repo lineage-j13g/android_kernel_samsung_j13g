@@ -216,6 +216,12 @@ config IIO_ST_ACCEL_SPI_3AXIS
 	depends on IIO_ST_ACCEL_3AXIS
 	depends on IIO_ST_SENSORS_SPI
 
+config K2HH
+	tristate "STMicroelectronics K2HH accelerometer"
+	depends on I2C
+	help
+	  Say yes here for the STMicroelectronics K2HH accelerometer.
+
 config KXSD9
 	tristate "Kionix KXSD9 Accelerometer Driver"
 	select IIO_BUFFER
