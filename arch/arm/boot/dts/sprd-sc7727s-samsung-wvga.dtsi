@@ -9,16 +9,6 @@
 / {
 	compatible = "samsung,sc7727s-wvga", "sprd,sc7727s", "sprd,sc8830";
 
-	/* the picture the boot loader leaves on the panel */
-	framebuffer0: framebuffer@9effc000 {
-		compatible = "simple-framebuffer";
-		reg = <0x9effc000 (480 * 800 * 4)>;
-		width = <480>;
-		height = <800>;
-		stride = <(480 * 4)>;
-		format = "a8b8g8r8";
-	};
-
 	backlight {
 		compatible = "kinetic,ktd2801";
 		label = "panel";
@@ -104,6 +94,14 @@
 };
 
 &usb {
+	status = "okay";
+};
+
+/* the panel is already running when the kernel starts */
+&dispc0 {
+	memory-region = <&framebuffer_mem>;
+	width-mm = <56>;
+	height-mm = <94>;
 	status = "okay";
 };
 

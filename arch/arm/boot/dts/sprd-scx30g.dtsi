@@ -84,7 +84,7 @@
 	};
 
 	usb: usb@20200000 {
-		compatible = "snps,dwc2";
+		compatible = "sprd,scx30g-usb";
 		reg = <0x20200000 0x40000>;
 		interrupts = <GIC_SPI 55 IRQ_TYPE_LEVEL_HIGH>;
 		clocks = <&ap_ahb_gate CLK_USB_EB>;
@@ -94,6 +94,13 @@
 		dr_mode = "peripheral";
 		g-rx-fifo-size = <800>;
 		g-np-tx-fifo-size = <16>;
+		status = "disabled";
+	};
+
+	dispc0: display-controller@20800000 {
+		compatible = "sprd,scx30g-dispc";
+		reg = <0x20800000 0x1000>;
+		interrupts = <GIC_SPI 46 IRQ_TYPE_LEVEL_HIGH>;
 		status = "disabled";
 	};
 
