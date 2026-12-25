@@ -73,6 +73,16 @@
 #define COLD_STOP		(-50)
 #define COLD_RESUME		0
 
+/* the full charge voltage only while the battery is not warm */
+#define WARM_STOP		450
+#define WARM_RESUME		430
+#define SAFE_UV			4200000
+
+/* no current for this many looks: voltage alone tells the charge */
+#define REST_MA			60
+#define REST_LOOKS		30
+#define REST_ERROR		5	/* percent */
+
 #define CHARGE_SECONDS_MAX	(6 * 3600)
 #define POLL_NORMAL		(10 * HZ)
 #define POLL_SETTLING		HZ
@@ -110,14 +120,15 @@ struct sc2723_battery {
 	int counts_per_percent;
 
 	/* board */
-	u32 design_mah, max_mv, resistance;
+	u32 design_mah, max_mv, full_uv, resistance;
 	struct pair *ocv, *temps;	/* mV to percent, raw to 0.1 degrees */
 	int n_ocv, n_temps;
 
 	/* last readings */
 	int mv, ma, temp, percent;
+	int rest;
 	int temp_errors, gauge_errors;
-	bool have_temp;
+	bool have_temp, warm;
 	int charger_status;
 	bool online;
 	atomic_t looks;			/* left after a cable event */
@@ -270,8 +281,17 @@ static void sc2723_update_percent(struct sc2723_battery *bat)
 				interpolate(bat->ocv, bat->n_ocv, ocv)));
 	else if (fixed > LOW_PERCENT && ocv < LOW_MV)
 		fixed = interpolate(bat->ocv, bat->n_ocv, ocv);
+	else if (bat->rest >= REST_LOOKS) {
+		/* one step at a time */
+		percent = interpolate(bat->ocv, bat->n_ocv, ocv);
+		if (percent > fixed + REST_ERROR)
+			fixed++;
+		else if (percent < fixed - REST_ERROR)
+			fixed--;
+		percent = -1;		/* store it below */
+	}
 
-	if (fixed != percent)
+	if (fixed != percent && (percent >= 0 || fixed != bat->percent))
 		sc2723_set_percent(bat, fixed);
 	if (fixed != bat->percent) {
 		bat->percent = fixed;
@@ -298,6 +318,26 @@ static void sc2723_read_charger(struct sc2723_battery *bat)
 	if (!power_supply_get_property(bat->charger, POWER_SUPPLY_PROP_STATUS,
 				       &val))
 		bat->charger_status = val.intval;
+}
+
+/* The charger falls back to the safe voltage whenever in doubt. */
+static void sc2723_set_voltage(struct sc2723_battery *bat, bool full)
+{
+	union power_supply_propval val, old;
+	int ret;
+
+	if (!bat->charger)
+		return;
+	val.intval = full ? bat->full_uv : SAFE_UV;
+	ret = power_supply_get_property(bat->charger,
+			POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE, &old);
+	if (!ret && old.intval == val.intval)
+		return;
+	ret = power_supply_set_property(bat->charger,
+			POWER_SUPPLY_PROP_CONSTANT_CHARGE_VOLTAGE, &val);
+	if (ret)
+		dev_err_ratelimited(bat->dev, "cannot set the voltage: %d\n",
+				    ret);
 }
 
 static enum stop_reason sc2723_judge(struct sc2723_battery *bat)
@@ -353,6 +393,11 @@ static void sc2723_guard(struct sc2723_battery *bat)
 
 	if (!bat->charger)
 		return;
+
+	bat->warm = bat->temp >= (bat->warm ? WARM_RESUME : WARM_STOP);
+	sc2723_set_voltage(bat, bat->online && stop == RUN && !bat->warm &&
+				!bat->temp_errors && !bat->gauge_errors);
+
 	/* every time, in case somebody else changed it */
 	val.intval = stop == RUN;
 	ret = power_supply_set_property(bat->charger,
@@ -379,6 +424,7 @@ static void sc2723_battery_work(struct work_struct *work)
 	sc2723_read_charger(bat);
 	if (!ret) {
 		bat->gauge_errors = 0;
+		bat->rest = abs(bat->ma) < REST_MA ? bat->rest + 1 : 0;
 		sc2723_update_percent(bat);
 	} else if (bat->gauge_errors < ERRORS_MAX) {
 		bat->gauge_errors++;
@@ -631,6 +677,7 @@ static void sc2723_battery_stop(void *data)
 
 	power_supply_unreg_notifier(&bat->nb);
 	cancel_delayed_work_sync(&bat->work);
+	sc2723_set_voltage(bat, false);		/* nobody watches any more */
 	if (bat->charger)
 		power_supply_put(bat->charger);
 }
@@ -646,6 +693,7 @@ static int sc2723_battery_probe(struct platform_device *pdev)
 	if (!bat)
 		return -ENOMEM;
 	bat->dev = dev;
+	platform_set_drvdata(pdev, bat);
 	bat->percent = -1;
 	bat->charger_status = POWER_SUPPLY_STATUS_UNKNOWN;
 	mutex_init(&bat->lock);
@@ -665,6 +713,9 @@ static int sc2723_battery_probe(struct platform_device *pdev)
 	if (!ret)
 		ret = of_property_read_u32(dev->of_node,
 			"voltage-max-millivolt", &bat->max_mv);
+	if (!ret)
+		ret = of_property_read_u32(dev->of_node,
+			"constant-charge-voltage-max-microvolt", &bat->full_uv);
 	if (!ret)
 		ret = of_property_read_u32(dev->of_node,
 			"internal-resistance-milliohm", &bat->resistance);
@@ -717,6 +768,15 @@ static int sc2723_battery_probe(struct platform_device *pdev)
 	return 0;
 }
 
+static void sc2723_battery_shutdown(struct platform_device *pdev)
+{
+	struct sc2723_battery *bat = platform_get_drvdata(pdev);
+
+	power_supply_unreg_notifier(&bat->nb);
+	cancel_delayed_work_sync(&bat->work);
+	sc2723_set_voltage(bat, false);
+}
+
 static const struct of_device_id sc2723_battery_of_match[] = {
 	{ .compatible = "sprd,sc2723-battery" },
 	{ }
@@ -724,8 +784,9 @@ static const struct of_device_id sc2723_battery_of_match[] = {
 MODULE_DEVICE_TABLE(of, sc2723_battery_of_match);
 
 static struct platform_driver sc2723_battery_driver = {
-	.probe	= sc2723_battery_probe,
-	.driver	= {
+	.probe		= sc2723_battery_probe,
+	.shutdown	= sc2723_battery_shutdown,
+	.driver		= {
 		.name		= "sc2723-battery",
 		.of_match_table	= sc2723_battery_of_match,
 	},

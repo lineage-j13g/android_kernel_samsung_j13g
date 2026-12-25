@@ -655,9 +655,9 @@ config BATTERY_SC2723
 
 config CHARGER_SM5701
 	tristate "SiliconMitus SM5701 charger"
-	depends on I2C && GPIOLIB
+	depends on I2C && GPIOLIB && EXTCON && LEDS_CLASS
 	select REGMAP_I2C
 	help
-	  Say Y here for the SiliconMitus SM5701 battery charger.
+	  Say Y here for the SiliconMitus SM5701 battery charger and torch.
 
 endif # POWER_SUPPLY
