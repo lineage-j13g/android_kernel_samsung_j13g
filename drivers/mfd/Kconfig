@@ -1089,6 +1089,19 @@ config MFD_SMSC
         To compile this driver as a module, choose M here: the
         module will be called smsc.
 
+config MFD_SPRD_SC2723
+	bool "Spreadtrum SC2723 PMIC on the SCX30G ADI bus"
+	depends on ARCH_SPRD && OF
+	select HWSPINLOCK
+	select REGMAP
+	select REGMAP_IRQ
+	help
+	  The SC2723 is the companion chip of the SC7727S: regulators, RTC,
+	  watchdog, ADC, audio and power key.  It sits behind the ADI bus,
+	  which the application and modem processors share under a hardware
+	  spinlock.  This driver provides register access and the interrupt
+	  controller for the function drivers.
+
 config MFD_SC27XX_PMIC
 	tristate "Spreadtrum SC27xx PMICs"
 	depends on ARCH_SPRD || COMPILE_TEST
