@@ -646,4 +646,18 @@ config CHARGER_CROS_USBPD
 	  what is connected to USB PD ports from the EC and converts
 	  that into power_supply properties.
 
+config BATTERY_SC2723
+	tristate "Battery on a Spreadtrum SC2723"
+	depends on MFD_SPRD_SC2723 && IIO
+	help
+	  Say Y here for the fuel gauge of the Spreadtrum SC2723 PMIC. It
+	  reports the battery and stops charging when that is not safe.
+
+config CHARGER_SM5701
+	tristate "SiliconMitus SM5701 charger"
+	depends on I2C && GPIOLIB
+	select REGMAP_I2C
+	help
+	  Say Y here for the SiliconMitus SM5701 battery charger.
+
 endif # POWER_SUPPLY
