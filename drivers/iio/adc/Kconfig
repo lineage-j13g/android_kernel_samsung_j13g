@@ -620,6 +620,16 @@ config ROCKCHIP_SARADC
 	  To compile this driver as a module, choose M here: the
 	  module will be called rockchip_saradc.
 
+config SC2723_ADC
+	tristate "Spreadtrum SC2723 ADC"
+	depends on MFD_SPRD_SC2723 && HWSPINLOCK
+	help
+	  Say yes here for the auxiliary ADC of the Spreadtrum SC2723 PMIC,
+	  which measures the battery and board temperature.
+
+	  This driver can also be built as a module. If so, the module
+	  will be called sc2723_adc.
+
 config SC27XX_ADC
 	tristate "Spreadtrum SC27xx series PMICs ADC"
 	depends on MFD_SC27XX_PMIC || COMPILE_TEST
