@@ -489,4 +489,13 @@ config UNIPHIER_THERMAL
 	  Enable this to plug in UniPhier on-chip PVT thermal driver into the
 	  thermal framework. The driver supports CPU thermal zone temperature
 	  reporting and a couple of trip points.
+config SPRD_SCX30G_THERMAL
+	tristate "Spreadtrum SCX30G temperature sensor"
+	depends on ARCH_SPRD || COMPILE_TEST
+	depends on HAS_IOMEM && OF
+	select MFD_SYSCON
+	help
+	  Say Y here to read the CPU temperature on the Spreadtrum SCX30G
+	  family (SC7727S, SC8830).
+
 endif
