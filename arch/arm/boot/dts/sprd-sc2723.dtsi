@@ -20,6 +20,21 @@
 		#interrupt-cells = <2>;
 	};
 
+	/* lock 4: the modem uses the converter too */
+	pmic_adc: adc@300 {
+		compatible = "sprd,sc2723-adc";
+		reg = <0x300>;
+		hwlocks = <&hwlock1 4>;
+		#io-channel-cells = <1>;
+	};
+
+	/* boards describe the cell */
+	battery: battery@500 {
+		compatible = "sprd,sc2723-battery";
+		reg = <0x500>;
+		status = "disabled";
+	};
+
 	/* boards add the supplies they use under "regulators" */
 	pmic_regulators: ldo {
 		compatible = "sprd,sc2723-regulator";

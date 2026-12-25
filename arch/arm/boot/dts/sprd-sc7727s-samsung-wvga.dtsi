@@ -93,6 +93,45 @@
 	sd0-supply = <&vdd_sd>;
 };
 
+&i2c3 {
+	clock-frequency = <100000>;
+	status = "okay";
+
+	charger: charger@49 {
+		compatible = "siliconmitus,sm5701";
+		reg = <0x49>;
+		interrupt-parent = <&d_gpio>;
+		interrupts = <153 IRQ_TYPE_EDGE_FALLING>;
+		disable-gpios = <&d_gpio 215 GPIO_ACTIVE_HIGH>;
+	};
+};
+
+&battery {
+	power-supplies = <&charger>;
+	io-channels = <&pmic_adc 1>;
+	io-channel-names = "temperature";
+	charge-full-design-milliamp-hours = <1850>;
+	voltage-max-millivolt = <4450>;
+	internal-resistance-milliohm = <250>;
+	/* measured on the board, and as specified */
+	sprd,sense-resistor = <236 200>;
+	/* open-circuit millivolts, percent */
+	ocv-capacity-table =
+		<4374 100>, <4314 95>, <4256 90>, <4198 85>, <4142 80>,
+		<4089 75>, <4040 70>, <3995 65>, <3950 60>, <3897 55>,
+		<3859 50>, <3833 45>, <3812 40>, <3795 35>, <3781 30>,
+		<3769 25>, <3750 20>, <3719 15>, <3684 10>, <3667 5>,
+		<3400 0>;
+	/* converter value, tenths of a degree Celsius */
+	sprd,temperature-table =
+		<562 700>, <649 650>, <707 620>, <746 600>, <786 580>,
+		<853 550>, <967 500>, <1014 480>, <1065 460>, <1115 440>,
+		<1224 400>, <1359 350>, <1495 300>, <1635 250>, <1747 200>,
+		<1888 150>, <1994 100>, <2088 50>, <2177 0>, <2223 (-30)>,
+		<2250 (-50)>, <2275 (-70)>;
+	status = "okay";
+};
+
 &usb_phy {
 	vdd-supply = <&vdd_usb>;
 	sprd,tune = <0x44077533>;
