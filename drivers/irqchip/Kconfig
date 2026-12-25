@@ -384,4 +384,10 @@ config SIFIVE_PLIC
 
 	   If you don't know what to do here, say Y.
 
+config SPRD_SCX30G_INTC
+	bool
+	depends on ARCH_SPRD
+	select IRQ_DOMAIN_HIERARCHY
+	select MFD_SYSCON
+
 endmenu
