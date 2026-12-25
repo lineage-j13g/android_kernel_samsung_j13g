@@ -2290,6 +2290,18 @@ config FB_HYPERV
 	help
 	  This framebuffer driver supports Microsoft Hyper-V Synthetic Video.
 
+config FB_SPRD_SCX30G
+	bool "Spreadtrum SCX30G boot loader display support"
+	depends on (FB = y) && ARCH_SPRD && OF
+	select FB_CFB_FILLRECT
+	select FB_CFB_COPYAREA
+	select FB_CFB_IMAGEBLIT
+	help
+	  Framebuffer on the display that the boot loader left running, for
+	  the Spreadtrum SC7727S and its SCX30G relatives. It changes the
+	  layer to 32 bits per pixel and adds page flipping, but leaves the
+	  panel, DSI and clocks alone.
+
 config FB_SIMPLE
 	bool "Simple framebuffer support"
 	depends on (FB = y)
