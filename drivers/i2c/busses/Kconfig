@@ -939,6 +939,15 @@ config I2C_SPRD
 	  If you say yes to this option, support will be included for the
 	  Spreadtrum I2C interface.
 
+config I2C_SPRD_SCX30G
+	tristate "Spreadtrum SCX30G I2C interface"
+	depends on ARCH_SPRD || COMPILE_TEST
+	depends on COMMON_CLK
+	help
+	  Enable this for the I2C masters of the Spreadtrum SC7727S and its
+	  SCX30G relatives. They have no FIFO and differ from the ones that
+	  I2C_SPRD drives.
+
 config I2C_ST
 	tristate "STMicroelectronics SSC I2C support"
 	depends on ARCH_STI
