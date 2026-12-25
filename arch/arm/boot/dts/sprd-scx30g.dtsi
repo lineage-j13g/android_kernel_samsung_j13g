@@ -182,6 +182,11 @@
 		#interrupt-cells = <2>;
 	};
 
+	pads: pad-voltage@402a0010 {
+		compatible = "sprd,scx30g-pad-voltage";
+		reg = <0x402a0010 0x4>;
+	};
+
 	pmu_apb: syscon@402b0000 {
 		compatible = "sprd,scx30g-pmu-apb", "syscon";
 		reg = <0x402b0000 0x10000>;

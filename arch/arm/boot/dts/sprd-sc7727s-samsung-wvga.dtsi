@@ -87,6 +87,12 @@
 	};
 };
 
+/* the touchscreen sits on the SIM2 pads */
+&pads {
+	sim2-supply = <&vdd_tsp>;
+	sd0-supply = <&vdd_sd>;
+};
+
 &usb_phy {
 	vdd-supply = <&vdd_usb>;
 	sprd,tune = <0x44077533>;

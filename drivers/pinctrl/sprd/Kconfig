@@ -18,3 +18,10 @@ config PINCTRL_SPRD_SC9860
 	depends on PINCTRL_SPRD
 	help
 	  Say Y here to enable Spreadtrum SC9860 pinctrl driver
+
+config PINCTRL_SPRD_SCX30G_PADS
+	bool "Spreadtrum SCX30G pad voltage selection"
+	depends on ARCH_SPRD && OF && REGULATOR
+	help
+	  Matches the pad voltage of the SIM2 and SD card pads to their
+	  supply on the Spreadtrum SC7727S and its SCX30G relatives.
