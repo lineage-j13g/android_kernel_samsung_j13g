@@ -1,0 +1,8 @@
+config PHY_SPRD_SCX30G_USB
+	tristate "Spreadtrum SCX30G USB 2.0 PHY"
+	depends on ARCH_SPRD && OF
+	select GENERIC_PHY
+	select MFD_SYSCON
+	help
+	  Enable this for USB on the Spreadtrum SC7727S and its SCX30G
+	  relatives. The controller itself is driven by dwc2.
