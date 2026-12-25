@@ -783,6 +783,13 @@ config REGULATOR_S5M8767
 	 via I2C bus. S5M8767A have 9 Bucks and 28 LDOs output and
 	 supports DVS mode with 8bits of output voltage control.
 
+config REGULATOR_SC2723
+	bool "Spreadtrum SC2723 LDO regulators"
+	depends on MFD_SPRD_SC2723 || COMPILE_TEST
+	help
+	  This enables the LDOs of the Spreadtrum SC2723 PMIC that supply
+	  peripherals: touchscreen, SD card and USB PHY.
+
 config REGULATOR_SC2731
 	tristate "Spreadtrum SC2731 power regulator driver"
 	depends on MFD_SC27XX_PMIC || COMPILE_TEST
