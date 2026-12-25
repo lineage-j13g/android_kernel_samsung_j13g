@@ -83,6 +83,8 @@ static void dwc2_set_sprd_scx30g_params(struct dwc2_hsotg *hsotg)
 	struct dwc2_core_params *p = &hsotg->params;
 
 	p->force_b_valid = true;
+	/* the vendor driver keeps to buffer DMA although the core has both */
+	p->g_dma_desc = false;
 	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
 	p->lpm = false;
 	p->lpm_clock_gating = false;

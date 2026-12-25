@@ -94,6 +94,7 @@
 		dr_mode = "peripheral";
 		g-rx-fifo-size = <800>;
 		g-np-tx-fifo-size = <16>;
+		g-tx-fifo-size = <64 64 256 256 256 256 256>;
 		status = "disabled";
 	};
 
