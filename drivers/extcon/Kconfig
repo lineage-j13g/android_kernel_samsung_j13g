@@ -134,6 +134,13 @@ config EXTCON_RT8973A
 	  and switch that is optimized to protect low voltage system
 	  from abnormal high input voltage (up to 28V).
 
+config EXTCON_SM5504
+	tristate "SiliconMitus SM5504 cable detector"
+	depends on I2C
+	help
+	  Say Y here for the SiliconMitus SM5504, which tells a computer from
+	  a wall charger on the USB port.
+
 config EXTCON_SM5502
 	tristate "Silicon Mitus SM5502 EXTCON support"
 	depends on I2C
