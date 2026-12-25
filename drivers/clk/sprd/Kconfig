@@ -12,4 +12,10 @@ config SPRD_SC9860_CLK
 	tristate "Support for the Spreadtrum SC9860 clocks"
 	depends on (ARM64 && ARCH_SPRD) || COMPILE_TEST
 	default ARM64 && ARCH_SPRD
+
+config SPRD_SCX30G_CLK
+	bool "Support for the Spreadtrum SCX30G (SC7727S) clocks"
+	depends on ARM && ARCH_SPRD
+	default y
+	select MFD_SYSCON
 endif
