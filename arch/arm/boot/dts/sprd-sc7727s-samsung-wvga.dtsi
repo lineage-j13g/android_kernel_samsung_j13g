@@ -31,9 +31,10 @@
 	gpio-keys {
 		compatible = "gpio-keys";
 
+		/* the PMIC inverts both key pins: its EIC reads 1 while pressed */
 		power {
 			label = "Power";
-			gpios = <&pmic_eic 2 GPIO_ACTIVE_LOW>;
+			gpios = <&pmic_eic 2 GPIO_ACTIVE_HIGH>;
 			linux,code = <KEY_POWER>;
 			debounce-interval = <10>;
 			wakeup-source;
@@ -42,7 +43,7 @@
 		/* wired to the PMIC's external reset pin */
 		volume-down {
 			label = "Volume Down";
-			gpios = <&pmic_eic 10 GPIO_ACTIVE_LOW>;
+			gpios = <&pmic_eic 10 GPIO_ACTIVE_HIGH>;
 			linux,code = <KEY_VOLUMEDOWN>;
 			debounce-interval = <10>;
 		};
