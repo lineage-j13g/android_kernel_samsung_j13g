@@ -50,9 +50,10 @@
 		};
 	};
 
-	reboot-reason@5000300c {
+	/* INFORM2 and INFORM3 in on-chip memory */
+	reboot-reason@f8c {
 		compatible = "samsung,sprd-reboot-reason";
-		reg = <0x5000300c 0x8>;
+		reg = <0x00000f8c 0x8>;
 	};
 };
 
