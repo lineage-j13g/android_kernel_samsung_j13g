@@ -1263,6 +1263,17 @@ config TOUCHSCREEN_ZET6223
 	  To compile this driver as a module, choose M here: the
 	  module will be called zet6223.
 
+config TOUCHSCREEN_ZINITIX_BT432
+	tristate "Zinitix BT432 touchscreen"
+	depends on I2C && OF
+	depends on REGULATOR
+	help
+	  Say Y here for the Zinitix BT432 capacitive touchscreen controller
+	  found in some Samsung phones.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called zinitix_bt432.
+
 config TOUCHSCREEN_ZFORCE
 	tristate "Neonode zForce infrared touchscreens"
 	depends on I2C
