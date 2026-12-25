@@ -553,6 +553,18 @@ config KEYBOARD_STOWAWAY
 	  To compile this driver as a module, choose M here: the
 	  module will be called stowaway.
 
+config KEYBOARD_SPRD
+	tristate "Spreadtrum SCX30G matrix keypad"
+	depends on ARCH_SPRD && OF
+	select INPUT_MATRIXKMAP
+	select MFD_SYSCON
+	help
+	  Say Y here to use the keypad controller of the Spreadtrum SC7727S
+	  and its SCX30G relatives.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called sprd-keypad.
+
 config KEYBOARD_ST_KEYSCAN
 	tristate "STMicroelectronics keyscan support"
 	depends on ARCH_STI || COMPILE_TEST
