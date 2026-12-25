@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: GPL-2.0
+menuconfig ARCH_SPRD
+	bool "Spreadtrum 32-bit SoCs"
+	depends on ARCH_MULTI_V7
+	select ARM_GIC
+	select GPIOLIB
+	select MFD_SYSCON
+	select PINCTRL
+	help
+	  Support for 32-bit ARMv7 application processors from Spreadtrum
+	  (now UNISOC).
+
+if ARCH_SPRD
+
+config ARCH_SPRD_SC7727S
+	bool "Spreadtrum SC7727S (SCX30G family)"
+	default y
+	select SPRD_SCX30G_INTC
+	select SPRD_SCX30G_TIMER
+	help
+	  Support for the SC7727S, a dual Cortex-A7 member of the SCX30G
+	  (SC8830 "shark") family.
+
+endif
