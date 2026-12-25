@@ -37,6 +37,11 @@
 		status = "disabled";
 	};
 
+	vibrator: vibrator {
+		compatible = "sprd,sc2723-vibrator";
+		status = "disabled";
+	};
+
 	/* boards add the supplies they use under "regulators" */
 	pmic_regulators: ldo {
 		compatible = "sprd,sc2723-regulator";

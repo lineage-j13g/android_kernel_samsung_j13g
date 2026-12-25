@@ -94,7 +94,9 @@
 		dr_mode = "peripheral";
 		g-rx-fifo-size = <800>;
 		g-np-tx-fifo-size = <16>;
-		g-tx-fifo-size = <64 64 256 256 256 256 256>;
+		/* one for each of the 15 endpoints; 3598 words in all */
+		g-tx-fifo-size = <64 64 256 256 256 256 256 128 128 128 128
+				  128 128 128 256>;
 		status = "disabled";
 	};
 
@@ -227,6 +229,12 @@
 		interrupts = <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH>;
 		clocks = <&ap_apb_gate CLK_UART3>;
 		status = "disabled";
+	};
+
+	thermal-sensor@402f0000 {
+		compatible = "sprd,scx30g-thermal";
+		reg = <0x402f0000 0x1000>;
+		sprd,syscon-aon-apb = <&aon_apb>;
 	};
 
 	i2c0: i2c@70500000 {

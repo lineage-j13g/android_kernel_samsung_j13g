@@ -18,6 +18,23 @@
 		default-brightness-level = <143>;
 	};
 
+	/* cable detector on two plain GPIOs */
+	i2c-muic {
+		compatible = "i2c-gpio";
+		sda-gpios = <&d_gpio 150 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		scl-gpios = <&d_gpio 151 (GPIO_ACTIVE_HIGH | GPIO_OPEN_DRAIN)>;
+		i2c-gpio,delay-us = <10>;	/* ~50 kHz */
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		muic: extcon@14 {
+			compatible = "siliconmitus,sm5504";
+			reg = <0x14>;
+			interrupt-parent = <&d_gpio>;
+			interrupts = <149 IRQ_TYPE_EDGE_FALLING>;
+		};
+	};
+
 	gpio-keys {
 		compatible = "gpio-keys";
 
@@ -69,6 +86,19 @@
 			regulator-min-microvolt = <3000000>;
 			regulator-max-microvolt = <3000000>;
 		};
+
+		/* despite their names: the proximity sensor and its LED */
+		vdd_prox: vddsdio {
+			regulator-name = "vddsdio";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		vdd_prox_led: vddwifipa {
+			regulator-name = "vddwifipa";
+			regulator-min-microvolt = <3300000>;
+			regulator-max-microvolt = <3300000>;
+		};
 	};
 };
 
@@ -93,6 +123,32 @@
 	sd0-supply = <&vdd_sd>;
 };
 
+&vibrator {
+	voltage-microvolt = <3300000>;
+	status = "okay";
+};
+
+&i2c2 {
+	clock-frequency = <100000>;
+	status = "okay";
+
+	accelerometer@1d {
+		compatible = "st,k2hh";
+		reg = <0x1d>;
+		/* mounted on the back: Z points the other way */
+		mount-matrix = "1", "0", "0",
+			       "0", "1", "0",
+			       "0", "0", "-1";
+	};
+
+	proximity@60 {
+		compatible = "capella,cm36672p";
+		reg = <0x60>;
+		vdd-supply = <&vdd_prox>;
+		led-supply = <&vdd_prox_led>;
+	};
+};
+
 &i2c3 {
 	clock-frequency = <100000>;
 	status = "okay";
@@ -103,6 +159,7 @@
 		interrupt-parent = <&d_gpio>;
 		interrupts = <153 IRQ_TYPE_EDGE_FALLING>;
 		disable-gpios = <&d_gpio 215 GPIO_ACTIVE_HIGH>;
+		extcon = <&muic>;
 	};
 };
 
@@ -111,6 +168,7 @@
 	io-channels = <&pmic_adc 1>;
 	io-channel-names = "temperature";
 	charge-full-design-milliamp-hours = <1850>;
+	constant-charge-voltage-max-microvolt = <4400000>;
 	voltage-max-millivolt = <4450>;
 	internal-resistance-milliohm = <250>;
 	/* measured on the board, and as specified */
