@@ -471,6 +471,12 @@ config SPRD_TIMER
 	help
 	  Enables support for the Spreadtrum timer driver.
 
+config SPRD_SCX30G_TIMER
+	bool
+	depends on ARCH_SPRD
+	select TIMER_OF
+	select MFD_SYSCON
+
 config SYS_SUPPORTS_SH_MTU2
         bool
 
