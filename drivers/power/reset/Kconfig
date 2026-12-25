@@ -245,5 +245,19 @@ config POWER_RESET_SC27XX
 	  PMICs includes the SC2720, SC2721, SC2723, SC2730
 	  and SC2731 chips.
 
+config POWER_RESET_SPRD_SC2723
+	bool "Restart and power-off through the Spreadtrum SC2723"
+	depends on MFD_SPRD_SC2723
+	help
+	  Restarts the system with the watchdog in the SC2723 PMIC and powers
+	  it off by shutting down its regulators.
+
+config SPRD_SAMSUNG_REBOOT_REASON
+	bool "Samsung boot loader reboot reason on Spreadtrum SoCs"
+	depends on ARCH_SPRD && OF
+	help
+	  Passes "recovery", "download" and similar reboot arguments to
+	  Samsung's boot loader through two words in on-chip memory.
+
 endif
 

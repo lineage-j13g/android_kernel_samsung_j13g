@@ -29,3 +29,5 @@ obj-$(CONFIG_POWER_RESET_ZX) += zx-reboot.o
 obj-$(CONFIG_REBOOT_MODE) += reboot-mode.o
 obj-$(CONFIG_SYSCON_REBOOT_MODE) += syscon-reboot-mode.o
 obj-$(CONFIG_POWER_RESET_SC27XX) += sc27xx-poweroff.o
+obj-$(CONFIG_POWER_RESET_SPRD_SC2723) += sprd-sc2723-reboot.o
+obj-$(CONFIG_SPRD_SAMSUNG_REBOOT_REASON) += sprd-samsung-reboot-reason.o
