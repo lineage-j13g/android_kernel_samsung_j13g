@@ -14,6 +14,7 @@
 #include <linux/pm.h>
 #include <linux/reboot.h>
 #include <linux/regmap.h>
+#include <linux/string.h>
 
 #define SC2723_WDG_LOAD_LOW	0x040
 #define SC2723_WDG_LOAD_HIGH	0x044
@@ -23,9 +24,17 @@
 #define   WDG_RST_EN		BIT(3)
 #define SC2723_WDG_INT_RAW	0x050
 #define   WDG_LOAD_BUSY		BIT(4)
+#define SC2723_WDG_CNT_LOW	0x058
 #define SC2723_WDG_LOCK		0x060
 #define   WDG_UNLOCK_KEY	0xe551
 #define WDG_RATE		32768
+
+#define SC2723_MODULE_EN	0x800
+#define SC2723_RTC_CLK_EN	0x808
+#define   WDG_CLOCK		BIT(2)
+#define SC2723_RST_MONITOR	0x924
+#define   RESET_REASON_NORMAL	0x40
+#define   RESET_REASON_SPECIAL	0x70
 
 #define SC2723_LDO_DCDC_PD	0x810
 #define SC2723_LDO_PD_CTRL	0x814
@@ -42,15 +51,34 @@ struct sc2723_reboot {
 
 static struct sc2723_reboot *sc2723_poweroff;
 
-static int sc2723_restart(struct notifier_block *nb, unsigned long mode,
-			  void *cmd)
+/* The boot loader finds the reason for a restart here; values as in 3.10. */
+static unsigned int sc2723_reset_reason(const char *cmd)
 {
-	struct sc2723_reboot *rb = container_of(nb, struct sc2723_reboot,
-						restart_nb);
+	static const struct {
+		const char *cmd;
+		unsigned int reason;
+	} reasons[] = {
+		{ "recovery",	0x20 },
+		{ "bootloader",	0x30 },
+	};
+	int i;
+
+	if (!cmd)
+		return RESET_REASON_SPECIAL;
+	for (i = 0; i < ARRAY_SIZE(reasons); i++)
+		if (!strcmp(cmd, reasons[i].cmd))
+			return reasons[i].reason;
+	return RESET_REASON_NORMAL;
+}
+
+static void sc2723_start_watchdog(struct sc2723_reboot *rb)
+{
 	unsigned int load = WDG_RATE / 20;	/* 50 ms */
 	unsigned int val;
 	int i;
 
+	regmap_update_bits(rb->map, SC2723_MODULE_EN, WDG_CLOCK, WDG_CLOCK);
+	regmap_update_bits(rb->map, SC2723_RTC_CLK_EN, WDG_CLOCK, WDG_CLOCK);
 	regmap_write(rb->map, SC2723_WDG_LOCK, WDG_UNLOCK_KEY);
 	regmap_write(rb->map, SC2723_WDG_CTRL, WDG_NEW_VER_EN);
 	for (i = 0; i < 100; i++) {
@@ -63,9 +91,28 @@ static int sc2723_restart(struct notifier_block *nb, unsigned long mode,
 	regmap_write(rb->map, SC2723_WDG_LOAD_LOW, load & 0xffff);
 	regmap_write(rb->map, SC2723_WDG_CTRL,
 		     WDG_NEW_VER_EN | WDG_CNT_EN | WDG_RST_EN);
+}
 
-	mdelay(500);
-	dev_emerg(rb->dev, "watchdog did not reset the system\n");
+static int sc2723_restart(struct notifier_block *nb, unsigned long mode,
+			  void *cmd)
+{
+	struct sc2723_reboot *rb = container_of(nb, struct sc2723_reboot,
+						restart_nb);
+	unsigned int ctrl = 0, raw = 0, count = 0;
+	int i;
+
+	regmap_write(rb->map, SC2723_RST_MONITOR, sc2723_reset_reason(cmd));
+
+	for (i = 0; i < 3; i++) {
+		sc2723_start_watchdog(rb);
+		mdelay(500);
+
+		regmap_read(rb->map, SC2723_WDG_CTRL, &ctrl);
+		regmap_read(rb->map, SC2723_WDG_INT_RAW, &raw);
+		regmap_read(rb->map, SC2723_WDG_CNT_LOW, &count);
+		dev_emerg(rb->dev, "watchdog did not reset: control %#x, status %#x, count %#x\n",
+			  ctrl, raw, count);
+	}
 	return NOTIFY_DONE;
 }
 
