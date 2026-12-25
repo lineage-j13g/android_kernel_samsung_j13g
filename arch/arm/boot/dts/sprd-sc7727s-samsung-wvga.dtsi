@@ -19,6 +19,15 @@
 		format = "a8b8g8r8";
 	};
 
+	backlight {
+		compatible = "kinetic,ktd2801";
+		label = "panel";
+		ctrl-gpios = <&d_gpio 214 GPIO_ACTIVE_HIGH>;
+		/* brightness, chip level */
+		kinetic,curve = <0 0>, <10 7>, <20 10>, <143 95>, <255 207>;
+		default-brightness-level = <143>;
+	};
+
 	gpio-keys {
 		compatible = "gpio-keys";
 
@@ -50,6 +59,53 @@
 	};
 };
 
+&pmic {
+	regulators {
+		vdd_tsp: vddsim2 {
+			regulator-name = "vddsim2";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+
+		vdd_usb: vddusb {
+			regulator-name = "vddusb";
+			regulator-min-microvolt = <3300000>;
+			regulator-max-microvolt = <3300000>;
+		};
+
+		vdd_sd: vddsdcore {
+			regulator-name = "vddsdcore";
+			regulator-min-microvolt = <3000000>;
+			regulator-max-microvolt = <3000000>;
+		};
+	};
+};
+
+&i2c1 {
+	clock-frequency = <100000>;
+	status = "okay";
+
+	touchscreen@20 {
+		compatible = "zinitix,bt432";
+		reg = <0x20>;
+		interrupt-parent = <&d_gpio>;
+		interrupts = <82 IRQ_TYPE_EDGE_FALLING>;
+		vdd-supply = <&vdd_tsp>;
+		/* 254 is "recent apps" in Samsung's and AOSP's key layouts */
+		linux,keycodes = <254 KEY_BACK>;
+	};
+};
+
+&usb_phy {
+	vdd-supply = <&vdd_usb>;
+	sprd,tune = <0x44077533>;
+	status = "okay";
+};
+
+&usb {
+	status = "okay";
+};
+
 &keypad {
 	keypad,num-rows = <2>;
 	keypad,num-columns = <3>;
@@ -64,6 +120,7 @@
 
 /* card supply and I/O share one 3.0 V rail, so 1.8 V modes are impossible */
 &sdio0 {
+	vmmc-supply = <&vdd_sd>;
 	cd-gpios = <&d_gpio 71 GPIO_ACTIVE_LOW>;
 	max-frequency = <50000000>;
 	cap-sd-highspeed;

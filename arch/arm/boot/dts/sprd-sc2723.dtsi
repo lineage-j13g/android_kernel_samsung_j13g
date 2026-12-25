@@ -20,6 +20,11 @@
 		#interrupt-cells = <2>;
 	};
 
+	/* boards add the supplies they use under "regulators" */
+	pmic_regulators: ldo {
+		compatible = "sprd,sc2723-regulator";
+	};
+
 	reboot {
 		compatible = "sprd,sc2723-reboot";
 	};

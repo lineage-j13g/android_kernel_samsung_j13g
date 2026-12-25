@@ -19,6 +19,10 @@
 		serial1 = &uart1;
 		serial2 = &uart2;
 		serial3 = &uart3;
+		i2c0 = &i2c0;
+		i2c1 = &i2c1;
+		i2c2 = &i2c2;
+		i2c3 = &i2c3;
 	};
 
 	ext_26m: ext-26m {
@@ -50,178 +54,255 @@
 		clock-output-names = "cpll";
 	};
 
-	soc {
-		compatible = "simple-bus";
+	/*
+	 * No "soc" bus node: Android builds /dev/block/platform/<path> from the
+	 * device's place in the tree and expects plain "sprd-sdhci.3".
+	 */
+	gic: interrupt-controller@12001000 {
+		compatible = "arm,cortex-a7-gic";
+		reg = <0x12001000 0x1000>, <0x12002000 0x1000>;
+		interrupt-controller;
+		#interrupt-cells = <3>;
+		interrupt-parent = <&gic>;
+	};
+
+	/*
+	 * Out of address order on purpose: 4.19 numbers MMC hosts as
+	 * they probe, and userspace wants the eMMC as mmcblk0.
+	 */
+	emmc: sdhci@20600000 {
+		compatible = "sprd,scx30g-sdhci";
+		reg = <0x20600000 0x1000>;
+		interrupts = <GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_ahb_gate CLK_EMMC>;
+		assigned-clocks = <&ap_clk CLK_EMMC_SEL>;
+		assigned-clock-parents = <&pll_div CLK_384M>;
+		sprd,syscon-ap-ahb = <&ap_ahb 14>;
+		sprd,delays = <0x08 0x04 0x04>;
+		bus-width = <8>;
+		status = "disabled";
+	};
+
+	usb: usb@20200000 {
+		compatible = "snps,dwc2";
+		reg = <0x20200000 0x40000>;
+		interrupts = <GIC_SPI 55 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_ahb_gate CLK_USB_EB>;
+		clock-names = "otg";
+		phys = <&usb_phy>;
+		phy-names = "usb2-phy";
+		dr_mode = "peripheral";
+		g-rx-fifo-size = <800>;
+		g-np-tx-fifo-size = <16>;
+		status = "disabled";
+	};
+
+	sdio0: sdhci@20300000 {
+		compatible = "sprd,scx30g-sdhci";
+		reg = <0x20300000 0x1000>;
+		interrupts = <GIC_SPI 57 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_ahb_gate CLK_SDIO0>;
+		assigned-clocks = <&ap_clk CLK_SDIO0_SEL>;
+		assigned-clock-parents = <&pll_div CLK_384M>;
+		sprd,syscon-ap-ahb = <&ap_ahb 11>;
+		bus-width = <4>;
+		status = "disabled";
+	};
+
+	ap_ahb: syscon@20d00000 {
+		compatible = "sprd,scx30g-ap-ahb", "syscon";
+		reg = <0x20d00000 0x10000>;
+	};
+
+	pmic: pmic@40030000 {
+		compatible = "sprd,scx30g-sc2723";
+		reg = <0x40030000 0x1000>, <0x40038000 0x1000>;
+		interrupts = <GIC_SPI 38 IRQ_TYPE_LEVEL_HIGH>;
+		hwlocks = <&hwlock1 0>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
 		#address-cells = <1>;
-		#size-cells = <1>;
-		ranges;
+		#size-cells = <0>;
+	};
 
-		gic: interrupt-controller@12001000 {
-			compatible = "arm,cortex-a7-gic";
-			reg = <0x12001000 0x1000>, <0x12002000 0x1000>;
-			interrupt-controller;
-			#interrupt-cells = <3>;
-			interrupt-parent = <&gic>;
-		};
+	timer@40050000 {
+		compatible = "sprd,scx30g-timer";
+		reg = <0x40050000 0x1000>, <0x40220000 0x1000>,
+		      <0x40330000 0x1000>, <0x40340000 0x1000>;
+		interrupts = <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 29 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 119 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 121 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 118 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "cpu0", "cpu1", "cpu2", "cpu3",
+				  "broadcast";
+		sprd,syscon-aon-apb = <&aon_apb>;
+	};
 
-		/*
-		 * Out of address order on purpose: 4.19 numbers MMC hosts as
-		 * they probe, and userspace wants the eMMC as mmcblk0.
-		 */
-		emmc: sdhci@20600000 {
-			compatible = "sprd,scx30g-sdhci";
-			reg = <0x20600000 0x1000>;
-			interrupts = <GIC_SPI 60 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ap_ahb_gate CLK_EMMC>;
-			assigned-clocks = <&ap_clk CLK_EMMC_SEL>;
-			assigned-clock-parents = <&pll_div CLK_384M>;
-			sprd,syscon-ap-ahb = <&ap_ahb 14>;
-			sprd,delays = <0x08 0x04 0x04>;
-			bus-width = <8>;
-			status = "disabled";
-		};
+	/* locks 0-30; 0 is the PMIC bus, 1 the global registers */
+	hwlock1: hwspinlock@40060000 {
+		compatible = "sprd,hwspinlock-r3p0";
+		reg = <0x40060000 0x1000>;
+		#hwlock-cells = <1>;
+		clocks = <&aon_gate CLK_SPLK_EB>;
+		clock-names = "enable";
+	};
 
-		sdio0: sdhci@20300000 {
-			compatible = "sprd,scx30g-sdhci";
-			reg = <0x20300000 0x1000>;
-			interrupts = <GIC_SPI 57 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ap_ahb_gate CLK_SDIO0>;
-			assigned-clocks = <&ap_clk CLK_SDIO0_SEL>;
-			assigned-clock-parents = <&pll_div CLK_384M>;
-			sprd,syscon-ap-ahb = <&ap_ahb 11>;
-			bus-width = <4>;
-			status = "disabled";
-		};
+	/*
+	 * Digital EIC at 0x40210000 is left out on purpose until its
+	 * inputs are known; no board here uses it.
+	 */
 
-		ap_ahb: syscon@20d00000 {
-			compatible = "sprd,scx30g-ap-ahb", "syscon";
-			reg = <0x20d00000 0x10000>;
-		};
+	keypad: keypad@40250000 {
+		compatible = "sprd,scx30g-keypad";
+		reg = <0x40250000 0x1000>;
+		interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&aon_gate CLK_KPD_EB>,
+			 <&aon_gate CLK_KPD_RTC_EB>;
+		clock-names = "enable", "rtc";
+		sprd,syscon-aon-apb = <&aon_apb>;
+		status = "disabled";
+	};
 
-		pmic: pmic@40030000 {
-			compatible = "sprd,scx30g-sc2723";
-			reg = <0x40030000 0x1000>, <0x40038000 0x1000>;
-			interrupts = <GIC_SPI 38 IRQ_TYPE_LEVEL_HIGH>;
-			hwlocks = <&hwlock1 0>;
-			interrupt-controller;
-			#interrupt-cells = <2>;
-			#address-cells = <1>;
-			#size-cells = <0>;
-		};
+	d_gpio: gpio@40280000 {
+		compatible = "sprd,sc9860-gpio";
+		reg = <0x40280000 0x1000>;
+		interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH>;
+		gpio-controller;
+		#gpio-cells = <2>;
+		interrupt-controller;
+		#interrupt-cells = <2>;
+	};
 
-		timer@40050000 {
-			compatible = "sprd,scx30g-timer";
-			reg = <0x40050000 0x1000>, <0x40220000 0x1000>,
-			      <0x40330000 0x1000>, <0x40340000 0x1000>;
-			interrupts = <GIC_SPI 28 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 29 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 119 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 121 IRQ_TYPE_LEVEL_HIGH>,
-				     <GIC_SPI 118 IRQ_TYPE_LEVEL_HIGH>;
-			interrupt-names = "cpu0", "cpu1", "cpu2", "cpu3",
-					  "broadcast";
-			sprd,syscon-aon-apb = <&aon_apb>;
-		};
+	pmu_apb: syscon@402b0000 {
+		compatible = "sprd,scx30g-pmu-apb", "syscon";
+		reg = <0x402b0000 0x10000>;
+	};
 
-		/* locks 0-30; 0 is the PMIC bus, 1 the global registers */
-		hwlock1: hwspinlock@40060000 {
-			compatible = "sprd,hwspinlock-r3p0";
-			reg = <0x40060000 0x1000>;
-			#hwlock-cells = <1>;
-			clocks = <&aon_gate CLK_SPLK_EB>;
-			clock-names = "enable";
-		};
+	aon_apb: syscon@402e0000 {
+		compatible = "sprd,scx30g-aon-apb", "syscon";
+		reg = <0x402e0000 0x10000>;
+	};
 
-		/*
-		 * Digital EIC at 0x40210000 is left out on purpose until its
-		 * inputs are known; no board here uses it.
-		 */
+	uart0: serial@70000000 {
+		compatible = "sprd,sc8830-uart", "sprd,sc9836-uart";
+		reg = <0x70000000 0x100>;
+		interrupts = <GIC_SPI 2 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_apb_gate CLK_UART0>;
+		status = "disabled";
+	};
 
-		keypad: keypad@40250000 {
-			compatible = "sprd,scx30g-keypad";
-			reg = <0x40250000 0x1000>;
-			interrupts = <GIC_SPI 36 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&aon_gate CLK_KPD_EB>,
-				 <&aon_gate CLK_KPD_RTC_EB>;
-			clock-names = "enable", "rtc";
-			sprd,syscon-aon-apb = <&aon_apb>;
-			status = "disabled";
-		};
+	uart1: serial@70100000 {
+		compatible = "sprd,sc8830-uart", "sprd,sc9836-uart";
+		reg = <0x70100000 0x100>;
+		interrupts = <GIC_SPI 3 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_apb_gate CLK_UART1>;
+		status = "disabled";
+	};
 
-		d_gpio: gpio@40280000 {
-			compatible = "sprd,sc9860-gpio";
-			reg = <0x40280000 0x1000>;
-			interrupts = <GIC_SPI 35 IRQ_TYPE_LEVEL_HIGH>;
-			gpio-controller;
-			#gpio-cells = <2>;
-			interrupt-controller;
-			#interrupt-cells = <2>;
-		};
+	uart2: serial@70200000 {
+		compatible = "sprd,sc8830-uart", "sprd,sc9836-uart";
+		reg = <0x70200000 0x100>;
+		interrupts = <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_apb_gate CLK_UART2>;
+		status = "disabled";
+	};
 
-		pmu_apb: syscon@402b0000 {
-			compatible = "sprd,scx30g-pmu-apb", "syscon";
-			reg = <0x402b0000 0x10000>;
-		};
+	uart3: serial@70300000 {
+		compatible = "sprd,sc8830-uart", "sprd,sc9836-uart";
+		reg = <0x70300000 0x100>;
+		interrupts = <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_apb_gate CLK_UART3>;
+		status = "disabled";
+	};
 
-		aon_apb: syscon@402e0000 {
-			compatible = "sprd,scx30g-aon-apb", "syscon";
-			reg = <0x402e0000 0x10000>;
-		};
+	i2c0: i2c@70500000 {
+		compatible = "sprd,scx30g-i2c";
+		reg = <0x70500000 0x1000>;
+		interrupts = <GIC_SPI 11 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_apb_gate CLK_I2C0>;
+		assigned-clocks = <&ap_clk CLK_I2C0_SEL>,
+				  <&ap_clk CLK_I2C0_SEL>;
+		assigned-clock-parents = <&ext_26m>;
+		assigned-clock-rates = <0>, <26000000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
 
-		uart0: serial@70000000 {
-			compatible = "sprd,sc8830-uart", "sprd,sc9836-uart";
-			reg = <0x70000000 0x100>;
-			interrupts = <GIC_SPI 2 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ap_apb_gate CLK_UART0>;
-			status = "disabled";
-		};
+	i2c1: i2c@70600000 {
+		compatible = "sprd,scx30g-i2c";
+		reg = <0x70600000 0x1000>;
+		interrupts = <GIC_SPI 12 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_apb_gate CLK_I2C1>;
+		assigned-clocks = <&ap_clk CLK_I2C1_SEL>,
+				  <&ap_clk CLK_I2C1_SEL>;
+		assigned-clock-parents = <&ext_26m>;
+		assigned-clock-rates = <0>, <26000000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
 
-		uart1: serial@70100000 {
-			compatible = "sprd,sc8830-uart", "sprd,sc9836-uart";
-			reg = <0x70100000 0x100>;
-			interrupts = <GIC_SPI 3 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ap_apb_gate CLK_UART1>;
-			status = "disabled";
-		};
+	i2c2: i2c@70700000 {
+		compatible = "sprd,scx30g-i2c";
+		reg = <0x70700000 0x1000>;
+		interrupts = <GIC_SPI 13 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_apb_gate CLK_I2C2>;
+		assigned-clocks = <&ap_clk CLK_I2C2_SEL>,
+				  <&ap_clk CLK_I2C2_SEL>;
+		assigned-clock-parents = <&ext_26m>;
+		assigned-clock-rates = <0>, <26000000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
 
-		uart2: serial@70200000 {
-			compatible = "sprd,sc8830-uart", "sprd,sc9836-uart";
-			reg = <0x70200000 0x100>;
-			interrupts = <GIC_SPI 4 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ap_apb_gate CLK_UART2>;
-			status = "disabled";
-		};
+	i2c3: i2c@70800000 {
+		compatible = "sprd,scx30g-i2c";
+		reg = <0x70800000 0x1000>;
+		interrupts = <GIC_SPI 14 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_apb_gate CLK_I2C3>;
+		assigned-clocks = <&ap_clk CLK_I2C3_SEL>,
+				  <&ap_clk CLK_I2C3_SEL>;
+		assigned-clock-parents = <&ext_26m>;
+		assigned-clock-rates = <0>, <26000000>;
+		#address-cells = <1>;
+		#size-cells = <0>;
+		status = "disabled";
+	};
 
-		uart3: serial@70300000 {
-			compatible = "sprd,sc8830-uart", "sprd,sc9836-uart";
-			reg = <0x70300000 0x100>;
-			interrupts = <GIC_SPI 5 IRQ_TYPE_LEVEL_HIGH>;
-			clocks = <&ap_apb_gate CLK_UART3>;
-			status = "disabled";
-		};
+	ap_clk: clock-controller@71200000 {
+		compatible = "sprd,scx30g-ap-clk";
+		reg = <0x71200000 0x1000>;
+		#clock-cells = <1>;
+	};
 
-		ap_clk: clock-controller@71200000 {
-			compatible = "sprd,scx30g-ap-clk";
-			reg = <0x71200000 0x1000>;
-			#clock-cells = <1>;
-		};
+	ap_apb: syscon@71300000 {
+		compatible = "sprd,scx30g-ap-apb", "syscon";
+		reg = <0x71300000 0x10000>;
+	};
 
-		ap_apb: syscon@71300000 {
-			compatible = "sprd,scx30g-ap-apb", "syscon";
-			reg = <0x71300000 0x10000>;
-		};
+	intc: interrupt-controller@71400000 {
+		compatible = "sprd,scx30g-intc";
+		reg = <0x71400000 0x1000>, <0x71500000 0x1000>,
+		      <0x71600000 0x1000>, <0x71700000 0x1000>,
+		      <0x40200000 0x1000>;
+		interrupt-controller;
+		#interrupt-cells = <3>;
+		interrupt-parent = <&gic>;
+		sprd,syscon-ap-apb = <&ap_apb>;
+		sprd,syscon-aon-apb = <&aon_apb>;
+	};
 
-		intc: interrupt-controller@71400000 {
-			compatible = "sprd,scx30g-intc";
-			reg = <0x71400000 0x1000>, <0x71500000 0x1000>,
-			      <0x71600000 0x1000>, <0x71700000 0x1000>,
-			      <0x40200000 0x1000>;
-			interrupt-controller;
-			#interrupt-cells = <3>;
-			interrupt-parent = <&gic>;
-			sprd,syscon-ap-apb = <&ap_apb>;
-			sprd,syscon-aon-apb = <&aon_apb>;
-		};
+	usb_phy: usb-phy {
+		compatible = "sprd,scx30g-usb-phy";
+		clocks = <&ap_ahb_gate CLK_USB_EB>;
+		sprd,syscon-ap-ahb = <&ap_ahb>;
+		sprd,syscon-ap-apb = <&ap_apb>;
+		sprd,syscon-aon-apb = <&aon_apb>;
+		#phy-cells = <0>;
+		status = "disabled";
 	};
 
 	pll_div: pll-div {
