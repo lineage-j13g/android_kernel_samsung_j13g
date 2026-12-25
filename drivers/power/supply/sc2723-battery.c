@@ -74,8 +74,9 @@
 #define COLD_RESUME		0
 
 #define CHARGE_SECONDS_MAX	(6 * 3600)
-#define POLL_CHARGING		(10 * HZ)
-#define POLL_IDLE		(30 * HZ)
+#define POLL_NORMAL		(10 * HZ)
+#define POLL_SETTLING		HZ
+#define CABLE_LOOKS		6	/* the cable status may lag */
 
 enum stop_reason { RUN, HOT, COLD, OVERVOLTAGE, NO_TEMP, NO_GAUGE, TOO_LONG };
 
@@ -119,6 +120,7 @@ struct sc2723_battery {
 	bool have_temp;
 	int charger_status;
 	bool online;
+	atomic_t looks;			/* left after a cable event */
 
 	enum stop_reason stop;
 	time64_t charge_start;
@@ -368,7 +370,7 @@ static void sc2723_battery_work(struct work_struct *work)
 	int percent = bat->percent, temp = bat->temp, ret;
 	enum stop_reason stop = bat->stop;
 	int status = bat->charger_status;
-	unsigned long delay = POLL_CHARGING;
+	unsigned long delay = POLL_NORMAL;
 	bool online = bat->online;
 
 	mutex_lock(&bat->lock);
@@ -389,11 +391,11 @@ static void sc2723_battery_work(struct work_struct *work)
 	    status != bat->charger_status)
 		power_supply_changed(bat->psy);
 
-	if (!bat->online)
-		delay = POLL_IDLE;
-	else if (bat->stop == RUN &&
-		 bat->charger_status == POWER_SUPPLY_STATUS_NOT_CHARGING)
-		delay = HZ;		/* just switched on: look again soon */
+	/* also look again soon when the charger was only just switched on */
+	if (atomic_add_unless(&bat->looks, -1, 0) ||
+	    (bat->online && bat->stop == RUN &&
+	     bat->charger_status == POWER_SUPPLY_STATUS_NOT_CHARGING))
+		delay = POLL_SETTLING;
 	schedule_delayed_work(&bat->work, delay);
 }
 
@@ -404,8 +406,10 @@ static int sc2723_battery_notify(struct notifier_block *nb,
 	struct sc2723_battery *bat = container_of(nb, struct sc2723_battery,
 						  nb);
 
-	if (event == PSY_EVENT_PROP_CHANGED && data != bat->psy)
+	if (event == PSY_EVENT_PROP_CHANGED && data != bat->psy) {
+		atomic_set(&bat->looks, CABLE_LOOKS);
 		mod_delayed_work(system_wq, &bat->work, HZ / 5);
+	}
 	return NOTIFY_OK;
 }
 
