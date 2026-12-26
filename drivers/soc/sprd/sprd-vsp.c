@@ -26,8 +26,6 @@
 #include <linux/uaccess.h>
 #include <linux/wait.h>
 
-#include <soc/sprd/glb.h>
-
 #include "sprd-vsp.h"
 
 /* accelerator part */
@@ -49,7 +47,7 @@
 #define STATUS_INTERRUPTED	BIT(30)
 #define STATUS_NO_INTERRUPT	BIT(31)
 
-/* MM_AHB */
+/* MM_AHB: no set and clear mirrors for all of these */
 #define MM_AHB_EB		0x0000
 #define   VSP_EB		BIT(3)
 #define MM_AHB_RST		0x0004
@@ -133,6 +131,12 @@ static void vsp_set_clock(struct vsp *vsp, unsigned int level)
 	vsp->level = level;
 }
 
+/* only while the domain is on; the state lock keeps others out */
+static void vsp_ahb_update(struct vsp *vsp, u32 reg, u32 clear, u32 set)
+{
+	writel((readl(vsp->ahb + reg) & ~clear) | set, vsp->ahb + reg);
+}
+
 static void vsp_enable(struct vsp *vsp, bool on)
 {
 	if (on == vsp->enabled)
@@ -140,9 +144,8 @@ static void vsp_enable(struct vsp *vsp, bool on)
 	if (on) {
 		pm_stay_awake(vsp->dev);
 		vsp_set_clock(vsp, vsp->level);
-		writel(VSP_EB, vsp->ahb + MM_AHB_EB + SPRD_GLB_SET_OFFSET);
-		writel(VSP_AXI_CKG_EN,
-		       vsp->ahb + MM_GEN_CKG_CFG + SPRD_GLB_SET_OFFSET);
+		vsp_ahb_update(vsp, MM_AHB_EB, 0, VSP_EB);
+		vsp_ahb_update(vsp, MM_GEN_CKG_CFG, 0, VSP_AXI_CKG_EN);
 		readl(vsp->ahb + MM_GEN_CKG_CFG);
 		udelay(1);
 		WRITE_ONCE(vsp->enabled, true);
@@ -150,19 +153,18 @@ static void vsp_enable(struct vsp *vsp, bool on)
 		WRITE_ONCE(vsp->enabled, false);
 		synchronize_irq(platform_get_irq(to_platform_device(vsp->dev),
 						 0));
-		writel(VSP_AXI_CKG_EN,
-		       vsp->ahb + MM_GEN_CKG_CFG + SPRD_GLB_CLR_OFFSET);
-		writel(VSP_EB, vsp->ahb + MM_AHB_EB + SPRD_GLB_CLR_OFFSET);
+		vsp_ahb_update(vsp, MM_GEN_CKG_CFG, VSP_AXI_CKG_EN, 0);
+		vsp_ahb_update(vsp, MM_AHB_EB, VSP_EB, 0);
 		pm_relax(vsp->dev);
 	}
 }
 
 static void vsp_reset(struct vsp *vsp)
 {
-	writel(VSP_SOFT_RST, vsp->ahb + MM_AHB_RST + SPRD_GLB_SET_OFFSET);
+	vsp_ahb_update(vsp, MM_AHB_RST, 0, VSP_SOFT_RST);
 	readl(vsp->ahb + MM_AHB_RST);
 	udelay(1);
-	writel(VSP_SOFT_RST, vsp->ahb + MM_AHB_RST + SPRD_GLB_CLR_OFFSET);
+	vsp_ahb_update(vsp, MM_AHB_RST, VSP_SOFT_RST, 0);
 }
 
 static long vsp_complete(struct vsp *vsp, u32 __user *arg)

@@ -27,7 +27,10 @@
 /* AON_APB */
 #define APB_EB0			0x0000
 #define   MM_EB			BIT(25)
-/* MM_AHB, with set and clear mirrors like the global blocks */
+/*
+ * MM_AHB.  Unlike the global blocks, not every register here has set and clear
+ * mirrors, so all are read and written back.
+ */
 #define MM_AHB_EB		0x0000
 #define   MM_CKG_EB		BIT(6)
 #define   MM_MMU_EB		BIT(7)
@@ -43,6 +46,11 @@ struct scx30g_mm {
 	struct regmap *pmu, *aon;
 	void __iomem *ahb, *clk;
 };
+
+static void scx30g_mm_update(void __iomem *reg, u32 clear, u32 set)
+{
+	writel((readl(reg) & ~clear) | set, reg);
+}
 
 static void scx30g_mm_off(struct scx30g_mm *mm)
 {
@@ -80,9 +88,15 @@ static int scx30g_mm_power_on(struct generic_pm_domain *pd)
 	}
 
 	/* the IOMMU passes everything through until someone sets it up */
-	writel(MM_CKG_EB | MM_MMU_EB, mm->ahb + MM_AHB_EB + SPRD_GLB_SET_OFFSET);
-	writel(MM_BUS_CKG_EN, mm->ahb + MM_GEN_CKG_CFG + SPRD_GLB_SET_OFFSET);
+	scx30g_mm_update(mm->ahb + MM_AHB_EB, 0, MM_CKG_EB | MM_MMU_EB);
+	scx30g_mm_update(mm->ahb + MM_GEN_CKG_CFG, 0, MM_BUS_CKG_EN);
 	writel(MM_AHB_153M6, mm->clk + MM_AHB_CFG);
+	val = readl(mm->ahb + MM_GEN_CKG_CFG);
+	if ((val & MM_BUS_CKG_EN) != MM_BUS_CKG_EN) {
+		dev_err(mm->dev, "bus clocks stay off, %#x\n", val);
+		scx30g_mm_off(mm);
+		return -EIO;
+	}
 	return 0;
 }
 
@@ -90,8 +104,8 @@ static int scx30g_mm_power_off(struct generic_pm_domain *pd)
 {
 	struct scx30g_mm *mm = container_of(pd, struct scx30g_mm, pd);
 
-	writel(MM_BUS_CKG_EN, mm->ahb + MM_GEN_CKG_CFG + SPRD_GLB_CLR_OFFSET);
-	writel(MM_CKG_EB | MM_MMU_EB, mm->ahb + MM_AHB_EB + SPRD_GLB_CLR_OFFSET);
+	scx30g_mm_update(mm->ahb + MM_GEN_CKG_CFG, MM_BUS_CKG_EN, 0);
+	scx30g_mm_update(mm->ahb + MM_AHB_EB, MM_CKG_EB | MM_MMU_EB, 0);
 	scx30g_mm_off(mm);
 	return 0;
 }
