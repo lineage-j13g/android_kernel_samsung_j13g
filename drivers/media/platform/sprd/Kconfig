@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0
+config VIDEO_SPRD_DCAM
+	tristate "Spreadtrum SCX30G camera interface"
+	depends on VIDEO_V4L2 && COMMON_CLK && OF
+	depends on SPRD_SCX30G_MM_POWER
+	select VIDEOBUF2_DMA_CONTIG
+	select V4L2_FWNODE
+	help
+	  Camera interface of the Spreadtrum SCX30G family (SC7727S) with its
+	  MIPI CSI-2 receiver.  Takes finished pictures (YUV 4:2:2) from up to
+	  two sensors, one at a time; the image processor for raw sensors is
+	  not supported.
+
+config VIDEO_SR541
+	tristate "SiliconFile SR541 and SR200PC20 camera sensors"
+	depends on OF && GPIOLIB && I2C && VIDEO_V4L2 && REGULATOR && COMMON_CLK
+	select FW_LOADER
+	help
+	  Camera sensors with 5 and 2 megapixels and their own image processor,
+	  found in Samsung phones.  They need the firmware files sr541.fw and
+	  sr200pc20.fw.
