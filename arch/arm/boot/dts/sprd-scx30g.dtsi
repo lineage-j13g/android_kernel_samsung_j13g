@@ -67,6 +67,12 @@
 		interrupt-parent = <&gic>;
 	};
 
+	/* CPUs start here when they come back from deep sleep */
+	iram@0 {
+		compatible = "sprd,scx30g-iram";
+		reg = <0x0 0x2000>;
+	};
+
 	/*
 	 * Out of address order on purpose: 4.19 numbers MMC hosts as
 	 * they probe, and userspace wants the eMMC as mmcblk0.
