@@ -271,6 +271,21 @@
 		#clock-cells = <1>;
 	};
 
+	/* one bus port for each MIPI PHY: 0 is A, 1 is B */
+	dcam: camera@60800000 {
+		compatible = "sprd,scx30g-dcam";
+		reg = <0x60800000 0x1000>, <0x60c00000 0x1000>;
+		interrupts = <GIC_SPI 45 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&pll_div CLK_312M>, <&pll_div CLK_48M>;
+		clock-names = "dcam", "mclk-src";
+		sprd,syscon-aon-apb = <&aon_apb>;
+		sprd,syscon-mm-ahb = <&mm_ahb>;
+		power-domains = <&mm_power>;
+		/* the sensors' clock */
+		#clock-cells = <0>;
+		status = "disabled";
+	};
+
 	vsp: video-codec@60900000 {
 		compatible = "sprd,scx30g-vsp";
 		reg = <0x60900000 0xa000>, <0x60e00030 0x4>;
