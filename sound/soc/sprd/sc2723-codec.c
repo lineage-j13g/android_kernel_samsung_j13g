@@ -564,4 +564,4 @@ static struct platform_driver sc2723_codec_driver = {
 module_platform_driver(sc2723_codec_driver);
 
 MODULE_DESCRIPTION("Spreadtrum SC2723 PMIC audio codec");
-MODULE_LICENSE("GPL v2");
+MODULE_LICENSE("GPL");

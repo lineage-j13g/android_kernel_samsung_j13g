@@ -648,4 +648,4 @@ static struct platform_driver sprd_audio_driver = {
 module_platform_driver(sprd_audio_driver);
 
 MODULE_DESCRIPTION("Spreadtrum SCX30G audio path");
-MODULE_LICENSE("GPL v2");
+MODULE_LICENSE("GPL");
