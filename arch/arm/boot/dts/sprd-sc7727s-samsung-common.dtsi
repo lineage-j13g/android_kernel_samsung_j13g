@@ -60,6 +60,15 @@
 		};
 	};
 
+	/* the boot loader has started the modem, with these addresses */
+	sipc@402c0000 {
+		compatible = "sprd,scx30g-sipc";
+		reg = <0x402c0000 0x1000>, <0x89bff000 0x1000>;
+		interrupts = <GIC_SPI 68 IRQ_TYPE_LEVEL_HIGH>;
+		memory-region = <&cp_shared>;
+		sprd,syscon-aon-apb = <&aon_apb>;
+	};
+
 	/* INFORM2 and INFORM3 in on-chip memory */
 	reboot-reason@f8c {
 		compatible = "samsung,sprd-reboot-reason";

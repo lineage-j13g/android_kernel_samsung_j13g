@@ -31,3 +31,14 @@ config SPRD_VSP
 	  The hardware video decoder and encoder of the Spreadtrum SCX30G
 	  family (SC7727S), with the /dev/sprd_vsp interface that
 	  Spreadtrum's codec libraries use.
+
+config SPRD_SIPC
+	tristate "Link to the modem of Spreadtrum SoCs"
+	depends on ARCH_SPRD && HAS_IOMEM
+	select GENERIC_ALLOCATOR
+	select MFD_SYSCON
+	help
+	  Talks to the modem processor of the Spreadtrum SCX30G family
+	  (SC7727S), which the boot loader has started, and offers its AT
+	  command and log pipes as /dev/stty_w*, /dev/slog_w0 and
+	  /dev/spipe_w*.
