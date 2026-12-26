@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: GPL-2.0
+menu "SoC audio for Spreadtrum chips"
+	depends on ARCH_SPRD || COMPILE_TEST
+
+config SND_SOC_SPRD_SCX30G
+	tristate "SCX30G audio path"
+	depends on HAS_IOMEM && HAS_DMA && OF
+	select MFD_SYSCON
+	help
+	  Sample buffers, converters and the link to the PMIC of the
+	  Spreadtrum SC7727S and its SCX30G relatives.
+
+config SND_SOC_SC2723
+	tristate "SC2723 PMIC audio codec"
+	depends on OF
+	select REGMAP
+	help
+	  Speaker, earpiece, headphone and microphone amplifiers in the
+	  Spreadtrum SC2723 power management chip.
+
+endmenu

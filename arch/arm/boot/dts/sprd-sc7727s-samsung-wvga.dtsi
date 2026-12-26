@@ -18,6 +18,32 @@
 		default-brightness-level = <143>;
 	};
 
+	/* everything hangs on the PMIC directly */
+	sound {
+		compatible = "simple-audio-card";
+		simple-audio-card,name = "sprdphone";
+		simple-audio-card,widgets =
+			"Speaker", "Loudspeaker",
+			"Speaker", "Earpiece",
+			"Headphone", "Headphones",
+			"Microphone", "Main Microphone",
+			"Microphone", "Headset Microphone";
+		simple-audio-card,routing =
+			"Loudspeaker", "SPK",
+			"Earpiece", "EAR",
+			"Headphones", "HPL",
+			"Headphones", "HPR",
+			"MIC", "Main Microphone",
+			"HEADMIC", "Headset Microphone";
+
+		simple-audio-card,cpu {
+			sound-dai = <&audio>;
+		};
+		simple-audio-card,codec {
+			sound-dai = <&pmic_codec>;
+		};
+	};
+
 	/* cable detector on two plain GPIOs */
 	i2c-muic {
 		compatible = "i2c-gpio";

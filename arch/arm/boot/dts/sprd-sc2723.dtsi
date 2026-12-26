@@ -37,6 +37,12 @@
 		status = "disabled";
 	};
 
+	pmic_codec: audio-codec@600 {
+		compatible = "sprd,sc2723-codec";
+		reg = <0x600>;
+		#sound-dai-cells = <0>;
+	};
+
 	vibrator: vibrator {
 		compatible = "sprd,sc2723-vibrator";
 		status = "disabled";
