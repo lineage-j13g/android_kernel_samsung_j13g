@@ -27,14 +27,17 @@
 			"Speaker", "Earpiece",
 			"Headphone", "Headphones",
 			"Microphone", "Main Microphone",
-			"Microphone", "Headset Microphone";
+			"Microphone", "Headset Microphone",
+			"Line", "FM Radio";
 		simple-audio-card,routing =
 			"Loudspeaker", "SPK",
 			"Earpiece", "EAR",
 			"Headphones", "HPL",
 			"Headphones", "HPR",
 			"MIC", "Main Microphone",
-			"HEADMIC", "Headset Microphone";
+			"HEADMIC", "Headset Microphone",
+			"AIL", "FM Radio",
+			"AIR", "FM Radio";
 
 		simple-audio-card,cpu {
 			sound-dai = <&audio>;

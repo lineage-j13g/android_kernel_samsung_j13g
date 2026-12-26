@@ -4,7 +4,8 @@
  *
  * Two DACs drive a mono speaker amplifier (class AB, straight from the
  * battery), an earpiece amplifier and class G headphones; two ADCs take the
- * built-in, a second and a headset microphone.  Samples come over a private
+ * built-in, a second and a headset microphone, and a stereo line input that
+ * phones use for FM radio.  Samples come over a private
  * link from the SoC, whose sprd-scx30g-audio driver also sets the rate.
  *
  * Sequences and waits from sound/soc/sprd/codec/sprd/v4 of the vendor 3.10
@@ -288,6 +289,7 @@ static const struct snd_kcontrol_new sc2723_controls[] = {
 	SOC_SINGLE_TLV("Aux Mic Boost Volume", ANA_CDC8, 12, 3, 0, boost_tlv),
 	SOC_SINGLE_TLV("Headset Mic Boost Volume", ANA_CDC8, 10, 3, 0,
 		       boost_tlv),
+	SOC_SINGLE_TLV("Line Boost Volume", ANA_CDC8, 8, 3, 0, boost_tlv),
 };
 
 static const struct snd_kcontrol_new speaker_switch =
@@ -301,12 +303,16 @@ static const struct snd_kcontrol_new adcl_mixer[] = {
 	SOC_DAPM_SINGLE("Main Mic Switch", ANA_CDC5, 10, 1, 0),
 	SOC_DAPM_SINGLE("Aux Mic Switch", ANA_CDC5, 9, 1, 0),
 	SOC_DAPM_SINGLE("Headset Mic Switch", ANA_CDC5, 8, 1, 0),
+	SOC_DAPM_SINGLE("Line Left Switch", ANA_CDC5, 7, 1, 0),
+	SOC_DAPM_SINGLE("Line Right Switch", ANA_CDC5, 6, 1, 0),
 };
 
 static const struct snd_kcontrol_new adcr_mixer[] = {
 	SOC_DAPM_SINGLE("Main Mic Switch", ANA_CDC5, 15, 1, 0),
 	SOC_DAPM_SINGLE("Aux Mic Switch", ANA_CDC5, 14, 1, 0),
 	SOC_DAPM_SINGLE("Headset Mic Switch", ANA_CDC5, 13, 1, 0),
+	SOC_DAPM_SINGLE("Line Left Switch", ANA_CDC5, 12, 1, 0),
+	SOC_DAPM_SINGLE("Line Right Switch", ANA_CDC5, 11, 1, 0),
 };
 
 #define ON_OFF		(SND_SOC_DAPM_PRE_PMU | SND_SOC_DAPM_POST_PMD)
@@ -392,6 +398,8 @@ static const struct snd_soc_dapm_widget sc2723_widgets[] = {
 	SND_SOC_DAPM_INPUT("MIC"),
 	SND_SOC_DAPM_INPUT("AUXMIC"),
 	SND_SOC_DAPM_INPUT("HEADMIC"),
+	SND_SOC_DAPM_INPUT("AIL"),
+	SND_SOC_DAPM_INPUT("AIR"),
 };
 
 static const struct snd_soc_dapm_route sc2723_routes[] = {
@@ -453,6 +461,10 @@ static const struct snd_soc_dapm_route sc2723_routes[] = {
 	{ "ADCR Mixer", "Aux Mic Switch", "AUXMIC" },
 	{ "ADCL Mixer", "Headset Mic Switch", "HEADMIC" },
 	{ "ADCR Mixer", "Headset Mic Switch", "HEADMIC" },
+	{ "ADCL Mixer", "Line Left Switch", "AIL" },
+	{ "ADCR Mixer", "Line Left Switch", "AIL" },
+	{ "ADCL Mixer", "Line Right Switch", "AIR" },
+	{ "ADCR Mixer", "Line Right Switch", "AIR" },
 	{ "ADCL PGA", NULL, "ADCL Mixer" },
 	{ "ADCR PGA", NULL, "ADCR Mixer" },
 	{ "ADCL", NULL, "ADCL PGA" },
