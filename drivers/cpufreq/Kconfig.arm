@@ -26,6 +26,14 @@ config ARM_ARMADA_37XX_CPUFREQ
 	  The Armada 37xx PMU supports 4 frequency and VDD levels.
 
 # big LITTLE core layer and glue drivers
+config ARM_SPRD_SCX30G_CPUFREQ
+	bool "Spreadtrum SCX30G CPU frequency"
+	depends on ARCH_SPRD && CPUFREQ_DT && REGULATOR
+	select MFD_SYSCON
+	help
+	  This provides the CPU clock of the Spreadtrum SCX30G family (SC7727S)
+	  to the generic cpufreq-dt driver.
+
 config ARM_BIG_LITTLE_CPUFREQ
 	tristate "Generic ARM big LITTLE CPUfreq driver"
 	depends on (ARM_CPU_TOPOLOGY || ARM64) && HAVE_CLK
