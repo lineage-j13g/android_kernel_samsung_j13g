@@ -73,13 +73,15 @@ static void scx30g_light_sleep_arm(void)
 	writel((readl(idle.ddr_mode) & ~DDR_MODE_MASK) | DDR_AUTO_SELF_REFRESH,
 	       idle.ddr_mode);
 
-	writel(MCU_LIGHT_SLEEP_EN, idle.ahb + MCU_PAUSE + SPRD_GLB_SET_OFFSET);
+	writel(readl(idle.ahb + MCU_PAUSE) | MCU_LIGHT_SLEEP_EN,
+	       idle.ahb + MCU_PAUSE);
 	idle.armed = true;
 }
 
 static void scx30g_light_sleep_disarm(void)
 {
-	writel(MCU_LIGHT_SLEEP_EN, idle.ahb + MCU_PAUSE + SPRD_GLB_CLR_OFFSET);
+	writel(readl(idle.ahb + MCU_PAUSE) & ~MCU_LIGHT_SLEEP_EN,
+	       idle.ahb + MCU_PAUSE);
 	writel((readl(idle.ddr_mode) & ~DDR_MODE_MASK) | idle.saved_mode,
 	       idle.ddr_mode);
 	if (idle.saved_dap)

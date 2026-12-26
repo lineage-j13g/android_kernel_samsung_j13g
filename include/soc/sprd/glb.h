@@ -4,7 +4,8 @@
  *
  * Each block is a syscon.  Every register is mirrored twice: writing a mask
  * at +0x1000 sets those bits and at +0x2000 clears them, so one bit can be
- * changed without a read-modify-write.
+ * changed without a read-modify-write.  Only registers below 0x1000 have
+ * mirrors; change others, such as AP_AHB's at 0x3000, the ordinary way.
  *
  * The modem processor shares some of these registers and serialises its own
  * accesses with hardware spinlock 1.  Take that lock here before the modem
