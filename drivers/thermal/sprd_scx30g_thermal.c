@@ -2,10 +2,12 @@
 /*
  * Spreadtrum SCX30G CPU temperature sensor
  *
- * Only reports the temperature: there are no trip points, so a reading that
- * has not been checked on a phone cannot switch one off.
+ * Slows the CPU down when it is hot and shuts the system down before it is
+ * damaged.  Registers, formula and temperatures from sprd_2713s_thm.c and
+ * sprd-scx35.dtsi of the vendor 3.10 kernel.
  *
- * Registers and formula from sprd_2713s_thm.c of the vendor 3.10 kernel.
+ * The zone is not described in the device tree because the thermal core would
+ * then create it first; see scx30g_thermal_init().
  */
 #include <linux/delay.h>
 #include <linux/io.h>
@@ -42,9 +44,27 @@
 #define TEMP_LOW		(-40000)
 #define TEMP_HIGH		120000
 
+/* how often to look, in ms */
+#define POLL_NORMAL		2000
+#define POLL_HOT		500
+
+/* readings outside the sensor's range before the CPU is slowed down anyway */
+#define MAX_BAD_READINGS	10
+
+static const struct {
+	int temp, hyst;
+	enum thermal_trip_type type;
+	unsigned long slowest;	/* CPU cooling state, 0 is full speed */
+} scx30g_trips[] = {
+	{  80000,  8000, THERMAL_TRIP_PASSIVE, 1 },
+	{  88000, 16000, THERMAL_TRIP_PASSIVE, 2 },
+	{ 110000,     0, THERMAL_TRIP_CRITICAL, 0 },
+};
+
 struct scx30g_thermal {
 	void __iomem *base;
 	struct thermal_zone_device *zone;
+	int bad;
 };
 
 static void scx30g_thermal_set(struct scx30g_thermal *thm, u32 reg, u32 bits)
@@ -52,22 +72,144 @@ static void scx30g_thermal_set(struct scx30g_thermal *thm, u32 reg, u32 bits)
 	writel(readl(thm->base + reg) | bits, thm->base + reg);
 }
 
+/* returns false if the sensor has nothing sensible to say */
+static bool scx30g_thermal_read(struct scx30g_thermal *thm, int *temp)
+{
+	int raw = readl(thm->base + SEN_TEMP) & SEN_TEMP_MASK;
+
+	if (raw < RAW_LOW || raw > RAW_HIGH)
+		return false;
+	*temp = TEMP_LOW + (raw - RAW_LOW) * ((TEMP_HIGH - TEMP_LOW) / 10) /
+			   (RAW_HIGH - RAW_LOW) * 10;
+	return true;
+}
+
 static int scx30g_thermal_get_temp(struct thermal_zone_device *zone, int *temp)
 {
 	struct scx30g_thermal *thm = zone->devdata;
-	int raw = readl(thm->base + SEN_TEMP) & SEN_TEMP_MASK;
+	int critical = scx30g_trips[ARRAY_SIZE(scx30g_trips) - 1].temp;
+	int i, again;
 
-	/* zero until the first measurement is done */
-	if (raw < RAW_LOW || raw > RAW_HIGH)
-		return -EAGAIN;
+	if (!scx30g_thermal_read(thm, temp)) {
+		/* zero until the first measurement is done */
+		if (thm->bad < MAX_BAD_READINGS) {
+			thm->bad++;
+			return -EAGAIN;
+		}
+		/* blind: behave as if it were hot, but do not shut down */
+		dev_err_ratelimited(&zone->device, "sensor failed\n");
+		*temp = critical - 1000;
+		return 0;
+	}
+	thm->bad = 0;
 
-	*temp = TEMP_LOW + (raw - RAW_LOW) * ((TEMP_HIGH - TEMP_LOW) / 10) /
-			   (RAW_HIGH - RAW_LOW) * 10;
+	/* one odd reading must not switch the phone off */
+	for (i = 0; i < 4 && *temp >= critical; i++) {
+		msleep(20);
+		if (scx30g_thermal_read(thm, &again))
+			*temp = min(*temp, again);
+	}
+	return 0;
+}
+
+static int scx30g_thermal_get_trip_type(struct thermal_zone_device *zone,
+					int trip, enum thermal_trip_type *type)
+{
+	*type = scx30g_trips[trip].type;
+	return 0;
+}
+
+static int scx30g_thermal_get_trip_temp(struct thermal_zone_device *zone,
+					int trip, int *temp)
+{
+	*temp = scx30g_trips[trip].temp;
+	return 0;
+}
+
+static int scx30g_thermal_get_trip_hyst(struct thermal_zone_device *zone,
+					int trip, int *hyst)
+{
+	*hyst = scx30g_trips[trip].hyst;
+	return 0;
+}
+
+static int scx30g_thermal_get_crit_temp(struct thermal_zone_device *zone,
+					int *temp)
+{
+	*temp = scx30g_trips[ARRAY_SIZE(scx30g_trips) - 1].temp;
+	return 0;
+}
+
+/*
+ * Judge by the limits, not by how the last two readings compare: at a steady
+ * temperature the CPU would otherwise stay slow for ever.
+ */
+static int scx30g_thermal_get_trend(struct thermal_zone_device *zone,
+				    int trip, enum thermal_trend *trend)
+{
+	int temp = zone->temperature;
+
+	if (temp >= scx30g_trips[trip].temp)
+		*trend = THERMAL_TREND_RAISING;
+	else if (temp <= scx30g_trips[trip].temp - scx30g_trips[trip].hyst)
+		*trend = THERMAL_TREND_DROPPING;
+	else
+		*trend = THERMAL_TREND_STABLE;
+	return 0;
+}
+
+static bool scx30g_thermal_cools_cpu(struct thermal_cooling_device *cdev)
+{
+	return strstarts(cdev->type, "thermal-cpufreq");
+}
+
+static int scx30g_thermal_bind(struct thermal_zone_device *zone,
+			       struct thermal_cooling_device *cdev)
+{
+	unsigned long max, state;
+	int i, ret;
+
+	if (!scx30g_thermal_cools_cpu(cdev))
+		return 0;
+	ret = cdev->ops->get_max_state(cdev, &max);
+	if (ret)
+		return ret;
+
+	for (i = 0; i < ARRAY_SIZE(scx30g_trips); i++) {
+		if (scx30g_trips[i].type != THERMAL_TRIP_PASSIVE)
+			continue;
+		state = min(scx30g_trips[i].slowest, max);
+		ret = thermal_zone_bind_cooling_device(zone, i, cdev, state,
+						       state,
+						       THERMAL_WEIGHT_DEFAULT);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
+
+static int scx30g_thermal_unbind(struct thermal_zone_device *zone,
+				 struct thermal_cooling_device *cdev)
+{
+	int i;
+
+	if (!scx30g_thermal_cools_cpu(cdev))
+		return 0;
+	for (i = 0; i < ARRAY_SIZE(scx30g_trips); i++)
+		if (scx30g_trips[i].type == THERMAL_TRIP_PASSIVE)
+			thermal_zone_unbind_cooling_device(zone, i, cdev);
 	return 0;
 }
 
 static struct thermal_zone_device_ops scx30g_thermal_ops = {
-	.get_temp = scx30g_thermal_get_temp,
+	.bind		= scx30g_thermal_bind,
+	.unbind		= scx30g_thermal_unbind,
+	.get_temp	= scx30g_thermal_get_temp,
+	.get_trip_type	= scx30g_thermal_get_trip_type,
+	.get_trip_temp	= scx30g_thermal_get_trip_temp,
+	.get_trip_hyst	= scx30g_thermal_get_trip_hyst,
+	.get_crit_temp	= scx30g_thermal_get_crit_temp,
+	.get_trend	= scx30g_thermal_get_trend,
 };
 
 static int scx30g_thermal_probe(struct platform_device *pdev)
@@ -108,9 +250,10 @@ static int scx30g_thermal_probe(struct platform_device *pdev)
 	scx30g_thermal_set(thm, SEN_CTRL(0), SEN_CTRL_DET | SEN_CTRL_ENABLE);
 	scx30g_thermal_set(thm, SEN_CTRL(0), SEN_CTRL_READY);
 
-	thm->zone = thermal_zone_device_register("cpu", 0, 0, thm,
-						 &scx30g_thermal_ops, NULL,
-						 0, 0);
+	thm->zone = thermal_zone_device_register("cpu",
+						 ARRAY_SIZE(scx30g_trips), 0,
+						 thm, &scx30g_thermal_ops,
+						 NULL, POLL_HOT, POLL_NORMAL);
 	platform_set_drvdata(pdev, thm);
 	return PTR_ERR_OR_ZERO(thm->zone);
 }
