@@ -26,6 +26,8 @@
 #include <linux/uaccess.h>
 #include <linux/wait.h>
 
+#include <soc/sprd/scx30g-mm.h>
+
 #include "sprd-vsp.h"
 
 /* accelerator part */
@@ -46,14 +48,6 @@
 #define STATUS_NOTHING		0xff
 #define STATUS_INTERRUPTED	BIT(30)
 #define STATUS_NO_INTERRUPT	BIT(31)
-
-/* MM_AHB: no set and clear mirrors for all of these */
-#define MM_AHB_EB		0x0000
-#define   VSP_EB		BIT(3)
-#define MM_AHB_RST		0x0004
-#define   VSP_SOFT_RST		BIT(4)
-#define MM_GEN_CKG_CFG		0x0008
-#define   VSP_AXI_CKG_EN	BIT(5)
 
 #define ACQUIRE_TIMEOUT		msecs_to_jiffies(500)
 #define COMPLETE_TIMEOUT	msecs_to_jiffies(200)
@@ -132,11 +126,6 @@ static void vsp_set_clock(struct vsp *vsp, unsigned int level)
 }
 
 /* only while the domain is on; the state lock keeps others out */
-static void vsp_ahb_update(struct vsp *vsp, u32 reg, u32 clear, u32 set)
-{
-	writel((readl(vsp->ahb + reg) & ~clear) | set, vsp->ahb + reg);
-}
-
 static void vsp_enable(struct vsp *vsp, bool on)
 {
 	if (on == vsp->enabled)
@@ -144,8 +133,8 @@ static void vsp_enable(struct vsp *vsp, bool on)
 	if (on) {
 		pm_stay_awake(vsp->dev);
 		vsp_set_clock(vsp, vsp->level);
-		vsp_ahb_update(vsp, MM_AHB_EB, 0, VSP_EB);
-		vsp_ahb_update(vsp, MM_GEN_CKG_CFG, 0, VSP_AXI_CKG_EN);
+		scx30g_mm_update(vsp->ahb + MM_AHB_EB, 0, MM_VSP_EB);
+		scx30g_mm_update(vsp->ahb + MM_GEN_CKG_CFG, 0, MM_VSP_CKG_EN);
 		readl(vsp->ahb + MM_GEN_CKG_CFG);
 		udelay(1);
 		WRITE_ONCE(vsp->enabled, true);
@@ -153,18 +142,18 @@ static void vsp_enable(struct vsp *vsp, bool on)
 		WRITE_ONCE(vsp->enabled, false);
 		synchronize_irq(platform_get_irq(to_platform_device(vsp->dev),
 						 0));
-		vsp_ahb_update(vsp, MM_GEN_CKG_CFG, VSP_AXI_CKG_EN, 0);
-		vsp_ahb_update(vsp, MM_AHB_EB, VSP_EB, 0);
+		scx30g_mm_update(vsp->ahb + MM_GEN_CKG_CFG, MM_VSP_CKG_EN, 0);
+		scx30g_mm_update(vsp->ahb + MM_AHB_EB, MM_VSP_EB, 0);
 		pm_relax(vsp->dev);
 	}
 }
 
 static void vsp_reset(struct vsp *vsp)
 {
-	vsp_ahb_update(vsp, MM_AHB_RST, 0, VSP_SOFT_RST);
+	scx30g_mm_update(vsp->ahb + MM_AHB_RST, 0, MM_VSP_SOFT_RST);
 	readl(vsp->ahb + MM_AHB_RST);
 	udelay(1);
-	vsp_ahb_update(vsp, MM_AHB_RST, VSP_SOFT_RST, 0);
+	scx30g_mm_update(vsp->ahb + MM_AHB_RST, MM_VSP_SOFT_RST, 0);
 }
 
 static long vsp_complete(struct vsp *vsp, u32 __user *arg)

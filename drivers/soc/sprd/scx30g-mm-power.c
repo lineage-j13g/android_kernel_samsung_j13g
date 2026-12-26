@@ -16,8 +16,10 @@
 #include <linux/of_address.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
+#include <linux/spinlock.h>
 
 #include <soc/sprd/glb.h>
+#include <soc/sprd/scx30g-mm.h>
 
 /* PMU_APB */
 #define PD_MM_TOP_CFG		0x001c
@@ -27,15 +29,6 @@
 /* AON_APB */
 #define APB_EB0			0x0000
 #define   MM_EB			BIT(25)
-/*
- * MM_AHB.  Unlike the global blocks, not every register here has set and clear
- * mirrors, so all are read and written back.
- */
-#define MM_AHB_EB		0x0000
-#define   MM_CKG_EB		BIT(6)
-#define   MM_MMU_EB		BIT(7)
-#define MM_GEN_CKG_CFG		0x0008
-#define   MM_BUS_CKG_EN		(BIT(7) | BIT(8))
 /* MM_CLK */
 #define MM_AHB_CFG		0x0020
 #define   MM_AHB_153M6		3
@@ -47,10 +40,18 @@ struct scx30g_mm {
 	void __iomem *ahb, *clk;
 };
 
-static void scx30g_mm_update(void __iomem *reg, u32 clear, u32 set)
+static DEFINE_SPINLOCK(scx30g_mm_lock);
+
+/* the caller has the domain switched on */
+void scx30g_mm_update(void __iomem *reg, u32 clear, u32 set)
 {
+	unsigned long flags;
+
+	spin_lock_irqsave(&scx30g_mm_lock, flags);
 	writel((readl(reg) & ~clear) | set, reg);
+	spin_unlock_irqrestore(&scx30g_mm_lock, flags);
 }
+EXPORT_SYMBOL_GPL(scx30g_mm_update);
 
 static void scx30g_mm_off(struct scx30g_mm *mm)
 {
