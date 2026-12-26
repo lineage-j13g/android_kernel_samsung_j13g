@@ -242,11 +242,12 @@ static int sprd_sdhci_probe(struct platform_device *pdev)
 		goto err_clk;
 
 	/*
-	 * SD cards in high-speed mode: with the bit set, the controller moves
-	 * its data edge and every transfer fails its checksum.  The vendor
-	 * driver only sets it for UHS and DDR modes.
+	 * SD and SDIO cards in high-speed mode: with the bit set, the
+	 * controller moves its data edge and every transfer fails its
+	 * checksum.  The vendor driver only sets it for UHS and DDR modes.
 	 */
-	if (mmc_card_is_removable(host->mmc))
+	if (mmc_card_is_removable(host->mmc) ||
+	    of_property_read_bool(dev->of_node, "no-mmc"))
 		host->quirks |= SDHCI_QUIRK_NO_HISPD_BIT;
 
 	/* before sdhci_add_host(): a fixed card is only scanned once */
@@ -285,6 +286,27 @@ static int sprd_sdhci_remove(struct platform_device *pdev)
 	return 0;
 }
 
+static int __maybe_unused sprd_sdhci_suspend(struct device *dev)
+{
+	struct sdhci_host *host = dev_get_drvdata(dev);
+	int ret = sdhci_suspend_host(host);
+
+	if (!ret)
+		clk_disable_unprepare(to_sprd_sdhci(host)->clk);
+	return ret;
+}
+
+static int __maybe_unused sprd_sdhci_resume(struct device *dev)
+{
+	struct sdhci_host *host = dev_get_drvdata(dev);
+	int ret = clk_prepare_enable(to_sprd_sdhci(host)->clk);
+
+	return ret ?: sdhci_resume_host(host);
+}
+
+static SIMPLE_DEV_PM_OPS(sprd_sdhci_pm_ops, sprd_sdhci_suspend,
+			 sprd_sdhci_resume);
+
 static const struct of_device_id sprd_sdhci_of_match[] = {
 	{ .compatible = "sprd,scx30g-sdhci" },
 	{ }
@@ -297,6 +319,7 @@ static struct platform_driver sprd_sdhci_driver = {
 	.driver	= {
 		.name		= "sprd-sdhci",
 		.of_match_table	= sprd_sdhci_of_match,
+		.pm		= &sprd_sdhci_pm_ops,
 	},
 };
 module_platform_driver(sprd_sdhci_driver);

@@ -92,6 +92,7 @@ static int sm5504_probe(struct i2c_client *client,
 	if (!muic)
 		return -ENOMEM;
 	muic->client = client;
+	i2c_set_clientdata(client, muic);
 	INIT_DELAYED_WORK(&muic->work, sm5504_work);
 
 	ret = i2c_smbus_read_byte_data(client, SM5504_CHIP_ID);
@@ -134,9 +135,34 @@ static int sm5504_probe(struct i2c_client *client,
 	if (ret)
 		return ret;
 
+	device_init_wakeup(dev, true);
 	schedule_delayed_work(&muic->work, 0);
 	return 0;
 }
+
+/* a charger must be noticed at once, asleep or not */
+static int __maybe_unused sm5504_suspend(struct device *dev)
+{
+	struct sm5504 *muic = dev_get_drvdata(dev);
+
+	cancel_delayed_work_sync(&muic->work);
+	if (device_may_wakeup(dev))
+		enable_irq_wake(muic->client->irq);
+	return 0;
+}
+
+static int __maybe_unused sm5504_resume(struct device *dev)
+{
+	struct sm5504 *muic = dev_get_drvdata(dev);
+
+	if (device_may_wakeup(dev))
+		disable_irq_wake(muic->client->irq);
+	/* look again: an edge may have been missed */
+	schedule_delayed_work(&muic->work, 0);
+	return 0;
+}
+
+static SIMPLE_DEV_PM_OPS(sm5504_pm_ops, sm5504_suspend, sm5504_resume);
 
 static const struct of_device_id sm5504_of_match[] = {
 	{ .compatible = "siliconmitus,sm5504" },
@@ -156,6 +182,7 @@ static struct i2c_driver sm5504_driver = {
 	.driver		= {
 		.name		= "sm5504",
 		.of_match_table	= sm5504_of_match,
+		.pm		= &sm5504_pm_ops,
 	},
 };
 module_i2c_driver(sm5504_driver);

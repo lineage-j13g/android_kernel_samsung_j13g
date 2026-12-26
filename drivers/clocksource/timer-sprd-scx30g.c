@@ -171,7 +171,8 @@ static struct clocksource sprd_source = {
 	.rating	= 300,
 	.read	= sprd_source_read,
 	.mask	= CLOCKSOURCE_MASK(32),
-	.flags	= CLOCK_SOURCE_IS_CONTINUOUS,
+	/* on the 32 kHz clock, in a domain that stays on while we sleep */
+	.flags	= CLOCK_SOURCE_IS_CONTINUOUS | CLOCK_SOURCE_SUSPEND_NONSTOP,
 };
 
 static int __init sprd_scx30g_timer_init(struct device_node *np)

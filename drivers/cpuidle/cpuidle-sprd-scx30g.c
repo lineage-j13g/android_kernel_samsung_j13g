@@ -9,6 +9,8 @@
  * The vendor kernel arms light sleep as soon as one core goes idle.  Here the
  * last core to go idle arms it and the first to wake up undoes it.
  *
+ * State 2 is the same with the timers stopped, for suspend-to-idle.
+ *
  * State 1 starts disabled: write 0 to cpuN/cpuidle/state1/disable, or boot
  * with cpuidle_sprd_scx30g.light_sleep=1.
  *
@@ -103,6 +105,12 @@ static int scx30g_enter_light_sleep(struct cpuidle_device *dev,
 	return index;
 }
 
+static void scx30g_enter_s2idle(struct cpuidle_device *dev,
+				struct cpuidle_driver *drv, int index)
+{
+	scx30g_enter_light_sleep(dev, drv, index);
+}
+
 static struct cpuidle_driver scx30g_idle_driver = {
 	.name		= "sprd_scx30g_idle",
 	.owner		= THIS_MODULE,
@@ -115,8 +123,20 @@ static struct cpuidle_driver scx30g_idle_driver = {
 			.name			= "LIGHT",
 			.desc			= "light sleep",
 		},
+		{
+			/*
+			 * Only for suspend, which ignores these figures: the
+			 * governor's latency limit is never this high.
+			 */
+			.enter			= scx30g_enter_light_sleep,
+			.enter_s2idle		= scx30g_enter_s2idle,
+			.exit_latency		= INT_MAX,
+			.target_residency	= INT_MAX,
+			.name			= "SUSPEND",
+			.desc			= "light sleep, timers stopped",
+		},
 	},
-	.state_count	= 2,
+	.state_count	= 3,
 };
 
 static void __iomem *scx30g_cpuidle_map(struct device *dev, const char *name)

@@ -66,6 +66,7 @@ struct sc2723 {
 	struct regmap_irq irqs[SC2723_NR_IRQS];
 	struct regmap_irq_chip irq_chip;
 	struct regmap_irq_chip_data *irq_data;
+	int irq;
 };
 
 /* regmap calls these two with the hardware spinlock held, IRQs off */
@@ -170,6 +171,7 @@ static int sc2723_probe(struct platform_device *pdev)
 	if (!pmic)
 		return -ENOMEM;
 	pmic->dev = dev;
+	pmic->irq = irq;
 
 	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
 	pmic->adi = devm_ioremap_resource(dev, res);
@@ -224,7 +226,7 @@ static int sc2723_probe(struct platform_device *pdev)
 	pmic->irq_chip.num_irqs		= SC2723_NR_IRQS;
 
 	ret = devm_regmap_add_irq_chip(dev, pmic->regmap, irq,
-				       IRQF_ONESHOT | IRQF_NO_SUSPEND, 0,
+				       IRQF_ONESHOT, 0,
 				       &pmic->irq_chip, &pmic->irq_data);
 	if (ret) {
 		dev_err(dev, "no interrupt controller: %d\n", ret);
@@ -234,6 +236,26 @@ static int sc2723_probe(struct platform_device *pdev)
 	platform_set_drvdata(pdev, pmic);
 	return devm_of_platform_populate(dev);
 }
+
+/*
+ * Power key, alarm clock and charger all arrive through this one interrupt,
+ * so it always ends sleep.
+ */
+static int __maybe_unused sc2723_suspend(struct device *dev)
+{
+	struct sc2723 *pmic = dev_get_drvdata(dev);
+
+	return enable_irq_wake(pmic->irq);
+}
+
+static int __maybe_unused sc2723_resume(struct device *dev)
+{
+	struct sc2723 *pmic = dev_get_drvdata(dev);
+
+	return disable_irq_wake(pmic->irq);
+}
+
+static SIMPLE_DEV_PM_OPS(sc2723_pm_ops, sc2723_suspend, sc2723_resume);
 
 static const struct of_device_id sc2723_of_match[] = {
 	{ .compatible = "sprd,scx30g-sc2723" },
@@ -245,6 +267,7 @@ static struct platform_driver sc2723_driver = {
 	.driver	= {
 		.name			= "sprd-sc2723",
 		.of_match_table		= sc2723_of_match,
+		.pm			= &sc2723_pm_ops,
 		.suppress_bind_attrs	= true,
 	},
 };

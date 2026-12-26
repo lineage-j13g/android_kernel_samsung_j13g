@@ -634,6 +634,9 @@ static int sprd_rtc_probe(struct platform_device *pdev)
 		return ret;
 	}
 
+	/* the class only offers wake-up alarms if it finds this set */
+	device_init_wakeup(&pdev->dev, 1);
+
 	rtc->rtc->ops = &sprd_rtc_ops;
 	/* share the count with firmware that starts it in another year */
 	if (!of_property_read_u32(node, "sprd,start-year", &start_year))
@@ -643,10 +646,10 @@ static int sprd_rtc_probe(struct platform_device *pdev)
 	ret = rtc_register_device(rtc->rtc);
 	if (ret) {
 		dev_err(&pdev->dev, "failed to register rtc device\n");
+		device_init_wakeup(&pdev->dev, 0);
 		return ret;
 	}
 
-	device_init_wakeup(&pdev->dev, 1);
 	return 0;
 }
 

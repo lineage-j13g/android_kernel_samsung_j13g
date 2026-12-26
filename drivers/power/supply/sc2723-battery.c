@@ -17,6 +17,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <linux/pm_wakeup.h>
 #include <linux/power_supply.h>
 #include <linux/regmap.h>
 #include <linux/timekeeping.h>
@@ -442,6 +443,15 @@ static void sc2723_battery_work(struct work_struct *work)
 	    (bat->online && bat->stop == RUN &&
 	     bat->charger_status == POWER_SUPPLY_STATUS_NOT_CHARGING))
 		delay = POLL_SETTLING;
+	/*
+	 * Nothing else stops an overheating or overcharged battery, so stay
+	 * awake while a charger is connected.
+	 */
+	if (bat->online)
+		pm_stay_awake(bat->dev);
+	else
+		pm_relax(bat->dev);
+
 	schedule_delayed_work(&bat->work, delay);
 }
 
@@ -764,6 +774,7 @@ static int sc2723_battery_probe(struct platform_device *pdev)
 	ret = devm_add_action_or_reset(dev, sc2723_battery_stop, bat);
 	if (ret)
 		return ret;
+	device_init_wakeup(dev, true);
 	schedule_delayed_work(&bat->work, 0);
 	return 0;
 }
@@ -777,6 +788,36 @@ static void sc2723_battery_shutdown(struct platform_device *pdev)
 	sc2723_set_voltage(bat, false);
 }
 
+static int __maybe_unused sc2723_battery_suspend(struct device *dev)
+{
+	struct sc2723_battery *bat = dev_get_drvdata(dev);
+	bool online;
+
+	cancel_delayed_work_sync(&bat->work);
+	mutex_lock(&bat->lock);
+	sc2723_read_charger(bat);
+	online = bat->online;
+	mutex_unlock(&bat->lock);
+
+	/* asked again, in case it came just now; the cable detector wakes us */
+	if (!online)
+		return 0;
+	schedule_delayed_work(&bat->work, 0);
+	return -EBUSY;
+}
+
+static int __maybe_unused sc2723_battery_resume(struct device *dev)
+{
+	struct sc2723_battery *bat = dev_get_drvdata(dev);
+
+	atomic_set(&bat->looks, CABLE_LOOKS);
+	schedule_delayed_work(&bat->work, 0);
+	return 0;
+}
+
+static SIMPLE_DEV_PM_OPS(sc2723_battery_pm_ops, sc2723_battery_suspend,
+			 sc2723_battery_resume);
+
 static const struct of_device_id sc2723_battery_of_match[] = {
 	{ .compatible = "sprd,sc2723-battery" },
 	{ }
@@ -789,6 +830,7 @@ static struct platform_driver sc2723_battery_driver = {
 	.driver		= {
 		.name		= "sc2723-battery",
 		.of_match_table	= sc2723_battery_of_match,
+		.pm		= &sc2723_battery_pm_ops,
 	},
 };
 module_platform_driver(sc2723_battery_driver);
