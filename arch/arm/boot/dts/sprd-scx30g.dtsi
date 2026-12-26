@@ -6,6 +6,7 @@
  * scx30g-clocks.dtsi and the chip_x30g headers of the vendor 3.10 kernel.
  */
 #include <dt-bindings/clock/sprd,scx30g-clk.h>
+#include <dt-bindings/clock/sprd,scx30g-gpu.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 
@@ -197,6 +198,30 @@
 	aon_apb: syscon@402e0000 {
 		compatible = "sprd,scx30g-aon-apb", "syscon";
 		reg = <0x402e0000 0x10000>;
+	};
+
+	/* one pixel core on the SC7727S, and one interrupt line for all */
+	gpu: gpu@60000000 {
+		compatible = "arm,mali-400";
+		reg = <0x60000000 0x10000>;
+		interrupts = <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 39 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "gp", "gpmmu", "pp0", "ppmmu0", "pmu";
+		clocks = <&gpu_power GPU_CLK_BUS>, <&gpu_power GPU_CLK_CORE>;
+		clock-names = "bus", "core";
+		power-domains = <&gpu_power>;
+	};
+
+	gpu_power: power-controller@60100000 {
+		compatible = "sprd,scx30g-gpu-power";
+		reg = <0x60100000 0x1000>;
+		sprd,syscon-pmu-apb = <&pmu_apb>;
+		sprd,syscon-aon-apb = <&aon_apb>;
+		#power-domain-cells = <0>;
+		#clock-cells = <1>;
 	};
 
 	uart0: serial@70000000 {
