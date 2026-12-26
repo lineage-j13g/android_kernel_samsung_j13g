@@ -7,3 +7,27 @@ config SPRD_SCX30G_GPU_POWER
 	help
 	  Powers the Mali-400 of the Spreadtrum SCX30G family (SC7727S) up and
 	  down and gives it a clock.  The GPU's own driver is DRM_LIMA.
+
+config SPRD_SCX30G_MM_POWER
+	bool "Spreadtrum SCX30G multimedia power domain"
+	depends on ARCH_SPRD && PM
+	select PM_GENERIC_DOMAINS
+	select MFD_SYSCON
+	help
+	  Powers the video, JPEG and camera block of the Spreadtrum SCX30G
+	  family (SC7727S) up and down.
+
+config SPRD_SAMSUNG_GPS_POWER
+	tristate "GPS power switch of Samsung phones on Spreadtrum chips"
+	depends on ARCH_SPRD && GPIOLIB && REGULATOR && COMMON_CLK
+	help
+	  Supplies the Broadcom GPS receiver and gives its daemon the switch
+	  that Samsung's kernels have: /sys/class/sec/gps/GPS_PWR_EN/value.
+
+config SPRD_VSP
+	tristate "Spreadtrum VSP video codec"
+	depends on ARCH_SPRD && PM && DMA_SHARED_BUFFER
+	help
+	  The hardware video decoder and encoder of the Spreadtrum SCX30G
+	  family (SC7727S), with the /dev/sprd_vsp interface that
+	  Spreadtrum's codec libraries use.

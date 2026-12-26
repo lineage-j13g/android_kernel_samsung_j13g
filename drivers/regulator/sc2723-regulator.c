@@ -21,6 +21,7 @@
 
 #define SC2723_LDO_PD_CTRL	0x814
 #define SC2723_LDO_V_CTRL0	0x818
+#define SC2723_LDO_V_CTRL1	0x81c
 #define SC2723_LDO_V_CTRL4	0x828
 #define SC2723_LDO_V_CTRL5	0x82c
 #define SC2723_LDO_V_CTRL6	0x830
@@ -38,8 +39,9 @@ static const struct regulator_ops sc2723_ldo_ops = {
 	.set_voltage_sel	= regulator_set_voltage_sel_regmap,
 };
 
-/* 1.20 V to 3.75 V in 10 mV steps; the enable bit means "power down" */
-#define SC2723_LDO(_name, _pd_reg, _pd_mask, _vreg, _vmask)		\
+/* the enable bit means "power down" */
+#define SC2723_LDO_STEPS(_name, _pd_reg, _pd_mask, _vreg, _vmask,	\
+			 _min, _step, _n)				\
 {									\
 	.name			= _name,				\
 	.of_match		= of_match_ptr(_name),			\
@@ -47,9 +49,9 @@ static const struct regulator_ops sc2723_ldo_ops = {
 	.type			= REGULATOR_VOLTAGE,			\
 	.owner			= THIS_MODULE,				\
 	.ops			= &sc2723_ldo_ops,			\
-	.min_uV			= 1200000,				\
-	.uV_step		= 10000,				\
-	.n_voltages		= 256,					\
+	.min_uV			= _min,					\
+	.uV_step		= _step,				\
+	.n_voltages		= _n,					\
 	.vsel_reg		= _vreg,				\
 	.vsel_mask		= _vmask,				\
 	.enable_reg		= _pd_reg,				\
@@ -57,6 +59,11 @@ static const struct regulator_ops sc2723_ldo_ops = {
 	.enable_is_inverted	= true,					\
 	.enable_time		= 1000,					\
 }
+
+/* 1.20 V to 3.75 V in 10 mV steps */
+#define SC2723_LDO(_name, _pd_reg, _pd_mask, _vreg, _vmask)		\
+	SC2723_LDO_STEPS(_name, _pd_reg, _pd_mask, _vreg, _vmask,	\
+			 1200000, 10000, 256)
 
 static const struct regulator_desc sc2723_ldos[] = {
 	SC2723_LDO("vddsim2", SC2723_LDO_PD_CTRL, BIT(3),
@@ -69,6 +76,8 @@ static const struct regulator_desc sc2723_ldos[] = {
 		   SC2723_LDO_V_CTRL4, 0x00ff),
 	SC2723_LDO("vddwifipa", SC2723_LDO_PD_CTRL, BIT(11),
 		   SC2723_LDO_V_CTRL0, 0x00ff),
+	SC2723_LDO_STEPS("vddcamd", SC2723_LDO_PD_CTRL, BIT(5),
+			 SC2723_LDO_V_CTRL1, 0x007f, 1150000, 6250, 128),
 };
 
 /*
