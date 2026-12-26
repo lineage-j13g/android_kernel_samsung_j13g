@@ -465,7 +465,8 @@ static int bt432_probe(struct i2c_client *client,
 	if (ret)
 		return ret;
 
-	irq_set_status_flags(client->irq, IRQ_NOAUTOEN);
+	/* the line falls with the supply, which must not end deep sleep */
+	irq_set_status_flags(client->irq, IRQ_NOAUTOEN | IRQ_DISABLE_UNLAZY);
 	ret = devm_request_threaded_irq(dev, client->irq, NULL,
 					bt432_interrupt,
 					IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
