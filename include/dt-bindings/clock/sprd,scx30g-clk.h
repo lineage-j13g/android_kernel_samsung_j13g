@@ -18,7 +18,9 @@
 #define CLK_I2C1_SEL		3
 #define CLK_I2C2_SEL		4
 #define CLK_I2C3_SEL		5
-#define CLK_AP_CLK_NUM		6
+#define CLK_SDIO1_SEL		6
+#define CLK_UART0_SEL		7
+#define CLK_AP_CLK_NUM		8
 
 /* sprd,scx30g-aon-gate: AON_APB */
 #define CLK_GPIO_EB		0
@@ -29,14 +31,17 @@
 #define CLK_KPD_RTC_EB		5
 #define CLK_EIC_RTC_EB		6
 #define CLK_EIC_RTCDV5_EB	7
-#define CLK_AON_GATE_NUM	8
+#define CLK_AUX0		8
+#define CLK_AUX0_SEL		9
+#define CLK_AON_GATE_NUM	10
 
 /* sprd,scx30g-ap-ahb-gate: AP_AHB */
 #define CLK_SDIO0		0
 #define CLK_EMMC		1
 #define CLK_SPINLOCK_EB		2
 #define CLK_USB_EB		3
-#define CLK_AP_AHB_GATE_NUM	4
+#define CLK_SDIO1		4
+#define CLK_AP_AHB_GATE_NUM	5
 
 /* sprd,scx30g-ap-apb-gate: AP_APB */
 #define CLK_UART0		0

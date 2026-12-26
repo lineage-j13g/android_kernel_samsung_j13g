@@ -73,6 +73,17 @@ static SPRD_MUX_CLK(emmc_sel, "emmc-sel", sd_parents, 0x54, 0, 2, 0);
 static SPRD_COMP_CLK(sdio0_sel, "sdio0-sel", sd_parents, 0x48,
 		     0, 2, 8, 3, 0);
 
+static const char * const sdio1_parents[] = {
+	"clk-48m", "clk-76m8", "clk-96m", "clk-128m"
+};
+static SPRD_MUX_CLK(sdio1_sel, "sdio1-sel", sdio1_parents, 0x4c, 0, 2, 0);
+
+static const char * const uart_parents[] = {
+	"ext-26m", "clk-48m", "clk-51m2", "clk-96m"
+};
+static SPRD_COMP_CLK(uart0_sel, "uart0-sel", uart_parents, 0x64,
+		     0, 2, 8, 3, 0);
+
 static const char * const i2c_parents[] = {
 	"ext-26m", "clk-48m", "clk-51m2", "clk-153m6"
 };
@@ -84,6 +95,7 @@ static SPRD_COMP_CLK(i2c3_sel, "i2c3-sel", i2c_parents, 0x84, 0, 2, 8, 3, 0);
 static struct sprd_clk_common *scx30g_ap_clks[] = {
 	&emmc_sel.common, &sdio0_sel.common, &i2c0_sel.common,
 	&i2c1_sel.common, &i2c2_sel.common, &i2c3_sel.common,
+	&sdio1_sel.common, &uart0_sel.common,
 };
 
 static struct clk_hw_onecell_data scx30g_ap_clk_hws = {
@@ -94,6 +106,8 @@ static struct clk_hw_onecell_data scx30g_ap_clk_hws = {
 		[CLK_I2C1_SEL]	= &i2c1_sel.common.hw,
 		[CLK_I2C2_SEL]	= &i2c2_sel.common.hw,
 		[CLK_I2C3_SEL]	= &i2c3_sel.common.hw,
+		[CLK_SDIO1_SEL]	= &sdio1_sel.common.hw,
+		[CLK_UART0_SEL]	= &uart0_sel.common.hw,
 	},
 	.num = CLK_AP_CLK_NUM,
 };
@@ -120,10 +134,19 @@ AON_GATE(kpd_rtc_eb, "kpd-rtc-eb", "ext-32k", 0x10, 1, 0);
 AON_GATE(eic_rtc_eb, "eic-rtc-eb", "ext-32k", 0x10, 6, CLK_IS_CRITICAL);
 AON_GATE(eic_rtcdv5_eb, "eic-rtcdv5-eb", "ext-32k", 0x10, 7, CLK_IS_CRITICAL);
 
+/*
+ * A clock for other chips on the board.  Seven more sources exist; only this
+ * one is known to be needed.
+ */
+static const char * const aux_parents[] = { "ext-32k" };
+static SPRD_COMP_CLK(aux0_sel, "aux0-sel", aux_parents, 0x3020,
+		     0, 3, 16, 4, 0);
+AON_GATE(aux0, "aux0", "aux0-sel", 0x04, 2, CLK_SET_RATE_PARENT);
+
 static struct sprd_clk_common *scx30g_aon_gates[] = {
 	&gpio_eb.common, &kpd_eb.common, &eic_eb.common, &adi_eb.common,
 	&splk_eb.common, &kpd_rtc_eb.common, &eic_rtc_eb.common,
-	&eic_rtcdv5_eb.common,
+	&eic_rtcdv5_eb.common, &aux0_sel.common, &aux0.common,
 };
 
 static struct clk_hw_onecell_data scx30g_aon_gate_hws = {
@@ -136,6 +159,8 @@ static struct clk_hw_onecell_data scx30g_aon_gate_hws = {
 		[CLK_KPD_RTC_EB]	= &kpd_rtc_eb.common.hw,
 		[CLK_EIC_RTC_EB]	= &eic_rtc_eb.common.hw,
 		[CLK_EIC_RTCDV5_EB]	= &eic_rtcdv5_eb.common.hw,
+		[CLK_AUX0]		= &aux0.common.hw,
+		[CLK_AUX0_SEL]		= &aux0_sel.common.hw,
 	},
 	.num = CLK_AON_GATE_NUM,
 };
@@ -149,6 +174,8 @@ static const struct sprd_clk_desc scx30g_aon_gate_desc = {
 /* AP_AHB */
 static SPRD_SC_GATE_CLK(sdio0_clk, "sdio0", "sdio0-sel", 0x00, SC_OFFSET,
 			BIT(8), CLK_SET_RATE_PARENT, 0);
+static SPRD_SC_GATE_CLK(sdio1_clk, "sdio1", "sdio1-sel", 0x00, SC_OFFSET,
+			BIT(9), CLK_SET_RATE_PARENT, 0);
 static SPRD_SC_GATE_CLK(emmc_clk, "emmc", "emmc-sel", 0x00, SC_OFFSET,
 			BIT(11), CLK_SET_RATE_PARENT, 0);
 static SPRD_SC_GATE_CLK(spinlock_eb, "spinlock-eb", "ext-26m", 0x00, SC_OFFSET,
@@ -159,7 +186,7 @@ static SPRD_SC_GATE_CLK(usb_eb, "usb-eb", "ext-26m", 0x00, SC_OFFSET,
 
 static struct sprd_clk_common *scx30g_ap_ahb_gates[] = {
 	&sdio0_clk.common, &emmc_clk.common, &spinlock_eb.common,
-	&usb_eb.common,
+	&usb_eb.common, &sdio1_clk.common,
 };
 
 static struct clk_hw_onecell_data scx30g_ap_ahb_gate_hws = {
@@ -168,6 +195,7 @@ static struct clk_hw_onecell_data scx30g_ap_ahb_gate_hws = {
 		[CLK_EMMC]		= &emmc_clk.common.hw,
 		[CLK_SPINLOCK_EB]	= &spinlock_eb.common.hw,
 		[CLK_USB_EB]		= &usb_eb.common.hw,
+		[CLK_SDIO1]		= &sdio1_clk.common.hw,
 	},
 	.num = CLK_AP_AHB_GATE_NUM,
 };
@@ -180,16 +208,16 @@ static const struct sprd_clk_desc scx30g_ap_ahb_gate_desc = {
 
 /*
  * AP_APB.  sprd_serial reads the rate of its clock but never enables it, so
- * the UART gates are left alone when unused clocks are switched off.
+ * the UART gates are left alone when unused clocks are switched off, and those
+ * of Bluetooth (0) and GPS (3) are opened here.
  */
-#define UART_GATE(_n, _bit)						\
-	static SPRD_SC_GATE_CLK(uart##_n##_clk, "uart" #_n, "ext-26m",	\
-				0x00, SC_OFFSET, BIT(_bit),		\
-				CLK_IGNORE_UNUSED, 0)
-UART_GATE(0, 13);
-UART_GATE(1, 14);
-UART_GATE(2, 15);
-UART_GATE(3, 16);
+#define UART_GATE(_n, _parent, _bit, _flags)				\
+	static SPRD_SC_GATE_CLK(uart##_n##_clk, "uart" #_n, _parent,	\
+				0x00, SC_OFFSET, BIT(_bit), _flags, 0)
+UART_GATE(0, "uart0-sel", 13, CLK_IS_CRITICAL);
+UART_GATE(1, "ext-26m", 14, CLK_IGNORE_UNUSED);
+UART_GATE(2, "ext-26m", 15, CLK_IGNORE_UNUSED);
+UART_GATE(3, "ext-26m", 16, CLK_IS_CRITICAL);
 
 #define I2C_GATE(_n, _bit)						\
 	static SPRD_SC_GATE_CLK(i2c##_n##_clk, "i2c" #_n,		\
