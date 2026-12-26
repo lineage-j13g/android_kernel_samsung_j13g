@@ -120,6 +120,18 @@
 		status = "disabled";
 	};
 
+	sdio1: sdhci@20400000 {
+		compatible = "sprd,scx30g-sdhci";
+		reg = <0x20400000 0x1000>;
+		interrupts = <GIC_SPI 58 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&ap_ahb_gate CLK_SDIO1>;
+		assigned-clocks = <&ap_clk CLK_SDIO1_SEL>;
+		assigned-clock-parents = <&pll_div CLK_96M>;
+		sprd,syscon-ap-ahb = <&ap_ahb 12>;
+		bus-width = <4>;
+		status = "disabled";
+	};
+
 	ap_ahb: syscon@20d00000 {
 		compatible = "sprd,scx30g-ap-ahb", "syscon";
 		reg = <0x20d00000 0x10000>;
@@ -190,6 +202,19 @@
 		reg = <0x402a0010 0x4>;
 	};
 
+	/* boards with chips on the clock output refer to aux0_pin */
+	aux0_pad: pinctrl@402a0400 {
+		compatible = "pinctrl-single";
+		reg = <0x402a0400 0x4>;
+		#pinctrl-cells = <1>;
+		pinctrl-single,register-width = <32>;
+		pinctrl-single,function-mask = <0xffffffff>;
+
+		aux0_pin: aux0-pin {
+			pinctrl-single,pins = <0x0 0x0101>;
+		};
+	};
+
 	pmu_apb: syscon@402b0000 {
 		compatible = "sprd,scx30g-pmu-apb", "syscon";
 		reg = <0x402b0000 0x10000>;
@@ -222,6 +247,29 @@
 		sprd,syscon-aon-apb = <&aon_apb>;
 		#power-domain-cells = <0>;
 		#clock-cells = <1>;
+	};
+
+	vsp: video-codec@60900000 {
+		compatible = "sprd,scx30g-vsp";
+		reg = <0x60900000 0xa000>, <0x60e00030 0x4>;
+		interrupts = <GIC_SPI 43 IRQ_TYPE_LEVEL_HIGH>;
+		sprd,syscon-mm-ahb = <&mm_ahb>;
+		power-domains = <&mm_power>;
+	};
+
+	/* only reachable while mm_power is on, so not a "syscon" */
+	mm_ahb: bus-control@60d00000 {
+		compatible = "sprd,scx30g-mm-ahb";
+		reg = <0x60d00000 0x3000>;
+	};
+
+	mm_power: power-controller@60e00000 {
+		compatible = "sprd,scx30g-mm-power";
+		reg = <0x60e00000 0x30>;
+		sprd,syscon-pmu-apb = <&pmu_apb>;
+		sprd,syscon-aon-apb = <&aon_apb>;
+		sprd,syscon-mm-ahb = <&mm_ahb>;
+		#power-domain-cells = <0>;
 	};
 
 	uart0: serial@70000000 {

@@ -36,6 +36,16 @@
 			no-map;
 		};
 
+		/* video buffers must be contiguous; free for others meanwhile */
+		linux,cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0x2000000>;
+			alignment = <0x400000>;
+			alloc-ranges = <0x80000000 0x1e000000>;
+			linux,cma-default;
+		};
+
 		framebuffer_mem: framebuffer@9effc000 {
 			reg = <0x9effc000 0x465000>;
 			no-map;

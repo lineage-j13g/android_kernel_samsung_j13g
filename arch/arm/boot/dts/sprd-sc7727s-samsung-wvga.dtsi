@@ -35,6 +35,23 @@
 		};
 	};
 
+	wifi_pwrseq: wifi-power {
+		compatible = "mmc-pwrseq-simple";
+		clocks = <&aon_gate CLK_AUX0>;
+		clock-names = "ext_clock";
+		/* WL_REG_ON; the chip needs 150 ms before it answers */
+		reset-gpios = <&d_gpio 230 GPIO_ACTIVE_LOW>;
+		post-power-on-delay-ms = <200>;
+		power-off-delay-us = <20000>;
+	};
+
+	gps {
+		compatible = "samsung,sprd-gps-power";
+		clocks = <&aon_gate CLK_AUX0>;
+		enable-gpios = <&d_gpio 168 GPIO_ACTIVE_HIGH>;
+		vddio-supply = <&vdd_gps>;
+	};
+
 	gpio-keys {
 		compatible = "gpio-keys";
 
@@ -108,6 +125,14 @@
 			regulator-name = "vddsdio";
 			regulator-min-microvolt = <3000000>;
 			regulator-max-microvolt = <3000000>;
+		};
+
+		/* the GPS receiver's I/O; off, the UART would feed its pins */
+		vdd_gps: vddcamd {
+			regulator-name = "vddcamd";
+			regulator-min-microvolt = <1800000>;
+			regulator-max-microvolt = <1800000>;
+			regulator-always-on;
 		};
 
 		vdd_prox_led: vddwifipa {
@@ -247,5 +272,62 @@
 	no-sdio;
 	disable-wp;
 	sdhci-caps-mask = <0x0 0x05000000>;
+	status = "okay";
+};
+
+/* 32 kHz for the Wi-Fi, Bluetooth and GPS chips */
+&aux0_pad {
+	pinctrl-names = "default";
+	pinctrl-0 = <&aux0_pin>;
+};
+
+&aon_gate {
+	assigned-clocks = <&aon_gate CLK_AUX0>;
+	assigned-clock-rates = <32768>;
+};
+
+/* Wi-Fi half of a BCM43438 */
+&sdio1 {
+	mmc-pwrseq = <&wifi_pwrseq>;
+	max-frequency = <50000000>;
+	non-removable;
+	keep-power-in-suspend;
+	cap-sd-highspeed;
+	no-1-8-v;
+	no-mmc;
+	no-sd;
+	sdhci-caps-mask = <0x0 0x05000000>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	wifi@1 {
+		compatible = "brcm,bcm4329-fmac";
+		reg = <1>;
+		interrupt-parent = <&d_gpio>;
+		interrupts = <148 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "host-wake";
+	};
+};
+
+/* Bluetooth half; 48 MHz is a multiple of its 3 Mbaud */
+&uart0 {
+	assigned-clocks = <&ap_clk CLK_UART0_SEL>, <&ap_clk CLK_UART0_SEL>;
+	assigned-clock-parents = <&pll_div CLK_48M>;
+	assigned-clock-rates = <0>, <48000000>;
+	status = "okay";
+
+	bluetooth {
+		compatible = "brcm,bcm43438-bt";
+		clocks = <&aon_gate CLK_AUX0>;
+		shutdown-gpios = <&d_gpio 231 GPIO_ACTIVE_HIGH>;
+		device-wakeup-gpios = <&d_gpio 232 GPIO_ACTIVE_HIGH>;
+		host-wakeup-gpios = <&d_gpio 235 GPIO_ACTIVE_HIGH>;
+		max-speed = <3000000>;
+	};
+};
+
+/* GPS */
+&uart3 {
 	status = "okay";
 };
