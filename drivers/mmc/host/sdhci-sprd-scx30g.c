@@ -237,6 +237,7 @@ static int sprd_sdhci_probe(struct platform_device *pdev)
 		goto err_clk;
 	}
 
+	sdhci_get_of_property(pdev);		/* no-1-8-v */
 	ret = mmc_of_parse(host->mmc);
 	if (ret)
 		goto err_clk;
