@@ -4,6 +4,10 @@
  *
  * Restart lets the PMIC's own watchdog expire, which resets every rail the
  * way the boot loader expects.  Power-off shuts down all regulators.
+ *
+ * For testing sleep, the watchdog can also guard it: with sleep_guard=N a
+ * phone that has not resumed N seconds after going to sleep restarts into
+ * recovery.
  * Sequences from watchdog.c and pm-scx35.c of the vendor 3.10 kernel.
  */
 #include <linux/delay.h>
@@ -27,6 +31,7 @@
 #define SC2723_WDG_CNT_LOW	0x058
 #define SC2723_WDG_LOCK		0x060
 #define   WDG_UNLOCK_KEY	0xe551
+#define   WDG_LOCK_KEY		0x1aae
 #define WDG_RATE		32768
 
 #define SC2723_MODULE_EN	0x800
@@ -47,7 +52,14 @@ struct sc2723_reboot {
 	struct device *dev;
 	struct regmap *map;
 	struct notifier_block restart_nb;
+	unsigned int saved_reason;
+	bool guarding;
 };
+
+static unsigned int sleep_guard;
+module_param(sleep_guard, uint, 0644);
+MODULE_PARM_DESC(sleep_guard,
+		 "restart if a sleep takes longer than this many seconds");
 
 static struct sc2723_reboot *sc2723_poweroff;
 
@@ -71,9 +83,8 @@ static unsigned int sc2723_reset_reason(const char *cmd)
 	return RESET_REASON_NORMAL;
 }
 
-static void sc2723_start_watchdog(struct sc2723_reboot *rb)
+static void sc2723_start_watchdog(struct sc2723_reboot *rb, unsigned int load)
 {
-	unsigned int load = WDG_RATE / 20;	/* 50 ms */
 	unsigned int val;
 	int i;
 
@@ -104,7 +115,7 @@ static int sc2723_restart(struct notifier_block *nb, unsigned long mode,
 	regmap_write(rb->map, SC2723_RST_MONITOR, sc2723_reset_reason(cmd));
 
 	for (i = 0; i < 3; i++) {
-		sc2723_start_watchdog(rb);
+		sc2723_start_watchdog(rb, WDG_RATE / 20);	/* 50 ms */
 		mdelay(500);
 
 		regmap_read(rb->map, SC2723_WDG_CTRL, &ctrl);
@@ -139,6 +150,38 @@ static void sc2723_power_off(void)
 	dev_emerg(rb->dev, "power-off failed\n");
 }
 
+static int __maybe_unused sc2723_guard_suspend(struct device *dev)
+{
+	struct sc2723_reboot *rb = dev_get_drvdata(dev);
+	unsigned int seconds = min(READ_ONCE(sleep_guard), 86400U);
+
+	if (!seconds)
+		return 0;
+	regmap_read(rb->map, SC2723_RST_MONITOR, &rb->saved_reason);
+	regmap_write(rb->map, SC2723_RST_MONITOR,
+		     sc2723_reset_reason("recovery"));
+	sc2723_start_watchdog(rb, seconds * WDG_RATE);
+	rb->guarding = true;
+	return 0;
+}
+
+static int __maybe_unused sc2723_guard_resume(struct device *dev)
+{
+	struct sc2723_reboot *rb = dev_get_drvdata(dev);
+
+	if (!rb->guarding)
+		return 0;
+	regmap_write(rb->map, SC2723_WDG_LOCK, WDG_UNLOCK_KEY);
+	regmap_write(rb->map, SC2723_WDG_CTRL, WDG_NEW_VER_EN);
+	regmap_write(rb->map, SC2723_WDG_LOCK, WDG_LOCK_KEY);
+	regmap_write(rb->map, SC2723_RST_MONITOR, rb->saved_reason);
+	rb->guarding = false;
+	return 0;
+}
+
+static SIMPLE_DEV_PM_OPS(sc2723_guard_pm_ops, sc2723_guard_suspend,
+			 sc2723_guard_resume);
+
 static int sc2723_reboot_probe(struct platform_device *pdev)
 {
 	struct sc2723_reboot *rb;
@@ -159,6 +202,7 @@ static int sc2723_reboot_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	platform_set_drvdata(pdev, rb);
 	sc2723_poweroff = rb;
 	pm_power_off = sc2723_power_off;
 	return 0;
@@ -174,6 +218,7 @@ static struct platform_driver sc2723_reboot_driver = {
 	.driver	= {
 		.name			= "sprd-sc2723-reboot",
 		.of_match_table		= sc2723_reboot_of_match,
+		.pm			= &sc2723_guard_pm_ops,
 		.suppress_bind_attrs	= true,
 	},
 };
