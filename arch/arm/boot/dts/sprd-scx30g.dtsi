@@ -103,8 +103,13 @@
 
 	dispc0: display-controller@20800000 {
 		compatible = "sprd,scx30g-dispc";
-		reg = <0x20800000 0x1000>;
+		/* the controller and the DSI link behind it */
+		reg = <0x20800000 0x1000>, <0x21800000 0x1000>;
 		interrupts = <GIC_SPI 46 IRQ_TYPE_LEVEL_HIGH>;
+		sprd,syscon-ap-ahb = <&ap_ahb>;
+		sprd,syscon-aon-apb = <&aon_apb>;
+		#address-cells = <1>;
+		#size-cells = <0>;
 		status = "disabled";
 	};
 

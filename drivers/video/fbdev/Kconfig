@@ -2296,11 +2296,15 @@ config FB_SPRD_SCX30G
 	select FB_CFB_FILLRECT
 	select FB_CFB_COPYAREA
 	select FB_CFB_IMAGEBLIT
+	select BACKLIGHT_LCD_SUPPORT
+	select BACKLIGHT_CLASS_DEVICE
+	select GPIOLIB
+	select MFD_SYSCON
 	help
 	  Framebuffer on the display that the boot loader left running, for
 	  the Spreadtrum SC7727S and its SCX30G relatives. It changes the
-	  layer to 32 bits per pixel and adds page flipping, but leaves the
-	  panel, DSI and clocks alone.
+	  layer to 32 bits per pixel and adds page flipping. Blanking switches
+	  the panel off if the device tree describes it.
 
 config FB_SIMPLE
 	bool "Simple framebuffer support"
