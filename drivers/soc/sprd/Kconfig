@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-2.0
+config SPRD_SCX30G_GPU_POWER
+	tristate "Spreadtrum SCX30G GPU power and clock"
+	depends on ARCH_SPRD && PM && COMMON_CLK
+	select PM_GENERIC_DOMAINS
+	select MFD_SYSCON
+	help
+	  Powers the Mali-400 of the Spreadtrum SCX30G family (SC7727S) up and
+	  down and gives it a clock.  The GPU's own driver is DRM_LIMA.
