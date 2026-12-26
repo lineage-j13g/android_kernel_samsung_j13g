@@ -45,7 +45,8 @@ ENDPROC(scx30g_iram_sleep)
 ENTRY(scx30g_iram_resume)
 	cpsid	aif
 	adr	r3, 3f
-	ldmia	r3, {r0, r5}			@ PWR_STATUS3_DBG, where to go
+	ldmia	r3, {r0, r4, r5, r6}
+	str	r5, [r4]			@ TRACE_CPU_BACK
 	mov	r2, #3
 1:	ldr	r1, [r0]
 	tst	r1, #0xf000			@ PHY
@@ -54,13 +55,17 @@ ENTRY(scx30g_iram_resume)
 	bne	1b
 	subs	r2, r2, #1
 	bne	1b
-	mov	r1, #0x400
+	mov	r1, #0x4000			@ the RAM's clock settles
 2:	subs	r1, r1, #1
 	bne	2b
-	bx	r5
+	ldr	r1, [r6]			@ does RAM answer, and rightly?
+	str	r1, [r4, #8]
+	bx	r6
 	.align	2
-3:	.long	0x402b00c8
-	.long	0				@ filled in at boot
+3:	.long	0x402b00c8			@ PWR_STATUS3_DBG
+	.long	0xfb0				@ IRAM_TRACE
+	.long	0x55555555
+	.long	0				@ where to go, filled in at boot
 ENTRY(scx30g_iram_end)
 
 	.text
