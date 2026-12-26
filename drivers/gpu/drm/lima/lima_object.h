@@ -5,6 +5,7 @@
 #define __LIMA_OBJECT_H__
 
 #include <drm/drm_gem.h>
+#include <linux/reservation.h>
 
 #include "lima_device.h"
 
@@ -18,12 +19,22 @@ struct lima_bo {
 
 	struct mutex lock;
 	struct list_head va;
+
+	/* own_resv, or the exporter's for an imported buffer */
+	struct reservation_object *resv;
+	struct reservation_object own_resv;
 };
 
 static inline struct lima_bo *
 to_lima_bo(struct drm_gem_object *obj)
 {
 	return container_of(obj, struct lima_bo, gem);
+}
+
+static inline struct reservation_object *
+to_lima_resv(struct drm_gem_object *obj)
+{
+	return to_lima_bo(obj)->resv;
 }
 
 struct lima_bo *lima_bo_create(struct lima_device *dev, u32 size,

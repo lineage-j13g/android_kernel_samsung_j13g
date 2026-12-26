@@ -21,8 +21,14 @@ struct drm_gem_object *lima_gem_prime_import_sg_table(
 	bo = lima_bo_create(ldev, attach->dmabuf->size, 0, sgt);
 	if (IS_ERR(bo))
 		return ERR_CAST(bo);
+	bo->resv = attach->dmabuf->resv;
 
 	return &bo->gem;
+}
+
+struct reservation_object *lima_gem_prime_res_obj(struct drm_gem_object *obj)
+{
+	return to_lima_resv(obj);
 }
 
 struct sg_table *lima_gem_prime_get_sg_table(struct drm_gem_object *obj)

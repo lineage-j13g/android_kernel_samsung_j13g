@@ -23,10 +23,13 @@ int lima_ctx_create(struct lima_device *dev, struct lima_ctx_mgr *mgr, u32 *id)
 			goto err_out0;
 	}
 
-	err = xa_alloc(&mgr->handles, id, ctx, xa_limit_32b, GFP_KERNEL);
+	mutex_lock(&mgr->lock);
+	err = idr_alloc(&mgr->handles, ctx, 0, 0, GFP_KERNEL);
+	mutex_unlock(&mgr->lock);
 	if (err < 0)
 		goto err_out0;
 
+	*id = err;
 	return 0;
 
 err_out0:
@@ -52,7 +55,7 @@ int lima_ctx_free(struct lima_ctx_mgr *mgr, u32 id)
 	int ret = 0;
 
 	mutex_lock(&mgr->lock);
-	ctx = xa_erase(&mgr->handles, id);
+	ctx = idr_remove(&mgr->handles, id);
 	if (ctx)
 		kref_put(&ctx->refcnt, lima_ctx_do_release);
 	else
@@ -66,7 +69,7 @@ struct lima_ctx *lima_ctx_get(struct lima_ctx_mgr *mgr, u32 id)
 	struct lima_ctx *ctx;
 
 	mutex_lock(&mgr->lock);
-	ctx = xa_load(&mgr->handles, id);
+	ctx = idr_find(&mgr->handles, id);
 	if (ctx)
 		kref_get(&ctx->refcnt);
 	mutex_unlock(&mgr->lock);
@@ -81,18 +84,18 @@ void lima_ctx_put(struct lima_ctx *ctx)
 void lima_ctx_mgr_init(struct lima_ctx_mgr *mgr)
 {
 	mutex_init(&mgr->lock);
-	xa_init_flags(&mgr->handles, XA_FLAGS_ALLOC);
+	idr_init(&mgr->handles);
 }
 
 void lima_ctx_mgr_fini(struct lima_ctx_mgr *mgr)
 {
 	struct lima_ctx *ctx;
-	unsigned long id;
+	int id;
 
-	xa_for_each(&mgr->handles, id, ctx) {
+	idr_for_each_entry(&mgr->handles, ctx, id) {
 		kref_put(&ctx->refcnt, lima_ctx_do_release);
 	}
 
-	xa_destroy(&mgr->handles);
+	idr_destroy(&mgr->handles);
 	mutex_destroy(&mgr->lock);
 }

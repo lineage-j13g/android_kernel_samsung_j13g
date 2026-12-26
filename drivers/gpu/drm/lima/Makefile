@@ -16,6 +16,7 @@ lima-y := \
 	lima_gem_prime.o \
 	lima_dlbu.o \
 	lima_bcast.o \
-	lima_object.o
+	lima_object.o \
+	lima_compat.o
 
 obj-$(CONFIG_DRM_LIMA) += lima.o

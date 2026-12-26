@@ -136,7 +136,7 @@ static int lima_gem_sync_bo(struct lima_sched_task *task, struct lima_bo *bo,
 	int err = 0;
 
 	if (!write) {
-		err = dma_resv_reserve_shared(bo->gem.resv, 1);
+		err = reservation_object_reserve_shared(bo->resv);
 		if (err)
 			return err;
 	}
@@ -145,7 +145,7 @@ static int lima_gem_sync_bo(struct lima_sched_task *task, struct lima_bo *bo,
 	if (explicit)
 		return 0;
 
-	return drm_gem_fence_array_add_implicit(&task->deps, &bo->gem, write);
+	return lima_deps_add_implicit(&task->deps, bo->resv, write);
 }
 
 static int lima_gem_lock_bos(struct lima_bo **bos, u32 nr_bos,
@@ -162,7 +162,7 @@ retry:
 			continue;
 		}
 
-		ret = ww_mutex_lock_interruptible(&bos[i]->gem.resv->lock, ctx);
+		ret = ww_mutex_lock_interruptible(&bos[i]->resv->lock, ctx);
 		if (ret < 0) {
 			contended = i;
 			goto err;
@@ -174,15 +174,15 @@ retry:
 
 err:
 	for (i--; i >= 0; i--)
-		ww_mutex_unlock(&bos[i]->gem.resv->lock);
+		ww_mutex_unlock(&bos[i]->resv->lock);
 
 	if (slow_locked >= 0)
-		ww_mutex_unlock(&bos[slow_locked]->gem.resv->lock);
+		ww_mutex_unlock(&bos[slow_locked]->resv->lock);
 
 	if (ret == -EDEADLK) {
 		/* we lost out in a seqno race, lock and retry.. */
 		ret = ww_mutex_lock_slow_interruptible(
-			&bos[contended]->gem.resv->lock, ctx);
+			&bos[contended]->resv->lock, ctx);
 		if (!ret) {
 			slow_locked = contended;
 			goto retry;
@@ -199,7 +199,7 @@ static void lima_gem_unlock_bos(struct lima_bo **bos, u32 nr_bos,
 	int i;
 
 	for (i = 0; i < nr_bos; i++)
-		ww_mutex_unlock(&bos[i]->gem.resv->lock);
+		ww_mutex_unlock(&bos[i]->resv->lock);
 	ww_acquire_fini(ctx);
 }
 
@@ -214,11 +214,11 @@ static int lima_gem_add_deps(struct drm_file *file, struct lima_submit *submit)
 			continue;
 
 		err = drm_syncobj_find_fence(file, submit->in_sync[i],
-					     0, 0, &fence);
+					     &fence);
 		if (err)
 			return err;
 
-		err = drm_gem_fence_array_add(&submit->task->deps, fence);
+		err = lima_deps_add(&submit->task->deps, fence);
 		if (err) {
 			dma_fence_put(fence);
 			return err;
@@ -296,9 +296,9 @@ int lima_gem_submit(struct drm_file *file, struct lima_submit *submit)
 
 	for (i = 0; i < submit->nr_bos; i++) {
 		if (submit->bos[i].flags & LIMA_SUBMIT_BO_WRITE)
-			dma_resv_add_excl_fence(bos[i]->gem.resv, fence);
+			reservation_object_add_excl_fence(bos[i]->resv, fence);
 		else
-			dma_resv_add_shared_fence(bos[i]->gem.resv, fence);
+			reservation_object_add_shared_fence(bos[i]->resv, fence);
 	}
 
 	lima_gem_unlock_bos(bos, submit->nr_bos, &ctx);
@@ -316,6 +316,8 @@ int lima_gem_submit(struct drm_file *file, struct lima_submit *submit)
 	return 0;
 
 err_out2:
+	/* on success the scheduler does this before it frees the job */
+	dma_fence_put(&submit->task->base.s_fence->finished);
 	lima_sched_task_fini(submit->task);
 err_out1:
 	lima_gem_unlock_bos(bos, submit->nr_bos, &ctx);
@@ -334,16 +336,23 @@ err_out0:
 int lima_gem_wait(struct drm_file *file, u32 handle, u32 op, s64 timeout_ns)
 {
 	bool write = op & LIMA_GEM_WAIT_WRITE;
-	long ret, timeout;
+	struct drm_gem_object *obj;
+	unsigned long timeout;
+	long ret;
 
 	if (!op)
 		return 0;
 
-	timeout = drm_timeout_abs_to_jiffies(timeout_ns);
+	obj = drm_gem_object_lookup(file, handle);
+	if (!obj)
+		return -EINVAL;
 
-	ret = drm_gem_dma_resv_wait(file, handle, write, timeout);
-	if (ret == -ETIME)
-		ret = timeout ? -ETIMEDOUT : -EBUSY;
+	timeout = lima_timeout_abs_to_jiffies(timeout_ns);
+	ret = reservation_object_wait_timeout_rcu(to_lima_resv(obj), write,
+						  true, timeout);
+	drm_gem_object_put_unlocked(obj);
 
-	return ret;
+	if (ret == 0)
+		return timeout ? -ETIMEDOUT : -EBUSY;
+	return ret < 0 ? ret : 0;
 }

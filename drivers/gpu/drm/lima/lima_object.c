@@ -29,6 +29,7 @@ void lima_bo_destroy(struct lima_bo *bo)
 	}
 
 	kfree(bo->pages_dma_addr);
+	reservation_object_fini(&bo->own_resv);
 	drm_gem_object_release(&bo->gem);
 	kfree(bo);
 }
@@ -46,9 +47,12 @@ static struct lima_bo *lima_bo_create_struct(struct lima_device *dev, u32 size, 
 
 	mutex_init(&bo->lock);
 	INIT_LIST_HEAD(&bo->va);
+	reservation_object_init(&bo->own_resv);
+	bo->resv = &bo->own_resv;
 
 	err = drm_gem_object_init(dev->ddev, &bo->gem, size);
 	if (err) {
+		reservation_object_fini(&bo->own_resv);
 		kfree(bo);
 		return ERR_PTR(err);
 	}

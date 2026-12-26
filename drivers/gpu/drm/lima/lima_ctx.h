@@ -4,7 +4,7 @@
 #ifndef __LIMA_CTX_H__
 #define __LIMA_CTX_H__
 
-#include <linux/xarray.h>
+#include <linux/idr.h>
 
 #include "lima_device.h"
 
@@ -17,7 +17,7 @@ struct lima_ctx {
 
 struct lima_ctx_mgr {
 	struct mutex lock;
-	struct xarray handles;
+	struct idr handles;
 };
 
 int lima_ctx_create(struct lima_device *dev, struct lima_ctx_mgr *mgr, u32 *id);

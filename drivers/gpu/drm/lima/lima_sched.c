@@ -2,9 +2,10 @@
 /* Copyright 2017-2019 Qiang Yu <yuq825@gmail.com> */
 
 #include <linux/kthread.h>
+#include <linux/interrupt.h>
 #include <linux/slab.h>
-#include <linux/xarray.h>
 
+#include "lima_device.h"
 #include "lima_drv.h"
 #include "lima_sched.h"
 #include "lima_vm.h"
@@ -37,6 +38,7 @@ int lima_sched_slab_init(void)
 void lima_sched_slab_fini(void)
 {
 	if (!--lima_fence_slab_refcnt) {
+		rcu_barrier();		/* lima_fence_release_rcu() */
 		kmem_cache_destroy(lima_fence_slab);
 		lima_fence_slab = NULL;
 	}
@@ -116,35 +118,26 @@ int lima_sched_task_init(struct lima_sched_task *task,
 	if (!task->bos)
 		return -ENOMEM;
 
-	for (i = 0; i < num_bos; i++)
-		drm_gem_object_get(&bos[i]->gem);
-
 	err = drm_sched_job_init(&task->base, &context->base, vm);
 	if (err) {
 		kfree(task->bos);
 		return err;
 	}
 
+	for (i = 0; i < num_bos; i++)
+		drm_gem_object_get(&bos[i]->gem);
+
 	task->num_bos = num_bos;
 	task->vm = lima_vm_get(vm);
-
-	xa_init_flags(&task->deps, XA_FLAGS_ALLOC);
 
 	return 0;
 }
 
 void lima_sched_task_fini(struct lima_sched_task *task)
 {
-	struct dma_fence *fence;
-	unsigned long index;
 	int i;
 
-	drm_sched_job_cleanup(&task->base);
-
-	xa_for_each(&task->deps, index, fence) {
-		dma_fence_put(fence);
-	}
-	xa_destroy(&task->deps);
+	lima_deps_fini(&task->deps);
 
 	if (task->bos) {
 		for (i = 0; i < task->num_bos; i++)
@@ -167,7 +160,8 @@ int lima_sched_context_init(struct lima_sched_pipe *pipe,
 void lima_sched_context_fini(struct lima_sched_pipe *pipe,
 			     struct lima_sched_context *context)
 {
-	drm_sched_entity_fini(&context->base);
+	/* waits for what is queued; 4.19's _fini() alone would drop it */
+	drm_sched_entity_destroy(&context->base);
 }
 
 struct dma_fence *lima_sched_context_queue_task(struct lima_sched_context *context,
@@ -184,10 +178,7 @@ static struct dma_fence *lima_sched_dependency(struct drm_sched_job *job,
 {
 	struct lima_sched_task *task = to_lima_task(job);
 
-	if (!xa_empty(&task->deps))
-		return xa_erase(&task->deps, task->last_dep++);
-
-	return NULL;
+	return lima_deps_next(&task->deps);
 }
 
 static struct dma_fence *lima_sched_run_job(struct drm_sched_job *job)
@@ -255,43 +246,48 @@ static struct dma_fence *lima_sched_run_job(struct drm_sched_job *job)
 	return task->fence;
 }
 
-static void lima_sched_handle_error_task(struct lima_sched_pipe *pipe,
-					 struct lima_sched_task *task)
+/*
+ * Runs for a job that takes too long and, at once, for one that failed (see
+ * lima_sched_pipe_task_done()): both go through the job's own timeout work, so
+ * they cannot meet.
+ */
+static void lima_sched_timedout_job(struct drm_sched_job *job)
 {
-	drm_sched_stop(&pipe->base, &task->base);
+	struct lima_sched_pipe *pipe = to_lima_pipe(job->sched);
+	struct lima_sched_task *task = to_lima_task(job);
+	int irq = pipe->processor[0]->irq;
+	int i;
 
-	if (task)
-		drm_sched_increase_karma(&task->base);
+	/* no new job, and this one cannot finish while it is being removed */
+	kthread_park(pipe->base.thread);
+	disable_irq(irq);
+	if (pipe->current_task != task || dma_fence_is_signaled(task->fence)) {
+		enable_irq(irq);
+		kthread_unpark(pipe->base.thread);
+		return;
+	}
+
+	DRM_ERROR("lima %s job %s\n", pipe->base.name,
+		  pipe->error ? "failed" : "timeout");
+	drm_sched_hw_job_reset(&pipe->base, job);
 
 	pipe->task_error(pipe);
-
-	if (pipe->bcast_mmu)
+	if (pipe->bcast_mmu) {
 		lima_mmu_page_fault_resume(pipe->bcast_mmu);
-	else {
-		int i;
-
+	} else {
 		for (i = 0; i < pipe->num_mmu; i++)
 			lima_mmu_page_fault_resume(pipe->mmu[i]);
 	}
 
 	if (pipe->current_vm)
 		lima_vm_put(pipe->current_vm);
-
 	pipe->current_vm = NULL;
 	pipe->current_task = NULL;
+	enable_irq(irq);
 
-	drm_sched_resubmit_jobs(&pipe->base);
-	drm_sched_start(&pipe->base, true);
-}
-
-static void lima_sched_timedout_job(struct drm_sched_job *job)
-{
-	struct lima_sched_pipe *pipe = to_lima_pipe(job->sched);
-	struct lima_sched_task *task = to_lima_task(job);
-
-	DRM_ERROR("lima job timeout\n");
-
-	lima_sched_handle_error_task(pipe, task);
+	/* completes the bad job with an error */
+	drm_sched_job_recovery(&pipe->base);
+	kthread_unpark(pipe->base.thread);
 }
 
 static void lima_sched_free_job(struct drm_sched_job *job)
@@ -318,15 +314,6 @@ static const struct drm_sched_backend_ops lima_sched_ops = {
 	.free_job = lima_sched_free_job,
 };
 
-static void lima_sched_error_work(struct work_struct *work)
-{
-	struct lima_sched_pipe *pipe =
-		container_of(work, struct lima_sched_pipe, error_work);
-	struct lima_sched_task *task = pipe->current_task;
-
-	lima_sched_handle_error_task(pipe, task);
-}
-
 int lima_sched_pipe_init(struct lima_sched_pipe *pipe, const char *name)
 {
 	unsigned int timeout = lima_sched_timeout_ms > 0 ?
@@ -334,8 +321,6 @@ int lima_sched_pipe_init(struct lima_sched_pipe *pipe, const char *name)
 
 	pipe->fence_context = dma_fence_context_alloc(1);
 	spin_lock_init(&pipe->fence_lock);
-
-	INIT_WORK(&pipe->error_work, lima_sched_error_work);
 
 	return drm_sched_init(&pipe->base, &lima_sched_ops, 1, 0,
 			      msecs_to_jiffies(timeout), name);
@@ -348,11 +333,14 @@ void lima_sched_pipe_fini(struct lima_sched_pipe *pipe)
 
 void lima_sched_pipe_task_done(struct lima_sched_pipe *pipe)
 {
-	if (pipe->error)
-		schedule_work(&pipe->error_work);
-	else {
-		struct lima_sched_task *task = pipe->current_task;
+	struct lima_sched_task *task = pipe->current_task;
 
+	if (!task)
+		return;
+	if (pipe->error) {
+		mod_delayed_work(system_wq, &task->base.work_tdr, 0);
+	} else {
+		pipe->current_task = NULL;
 		pipe->task_fini(pipe);
 		dma_fence_signal(task->fence);
 	}

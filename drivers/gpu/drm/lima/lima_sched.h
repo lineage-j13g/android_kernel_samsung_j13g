@@ -6,6 +6,8 @@
 
 #include <drm/gpu_scheduler.h>
 
+#include "lima_compat.h"
+
 struct lima_vm;
 
 struct lima_sched_task {
@@ -14,8 +16,7 @@ struct lima_sched_task {
 	struct lima_vm *vm;
 	void *frame;
 
-	struct xarray deps;
-	unsigned long last_dep;
+	struct lima_deps deps;
 
 	struct lima_bo **bos;
 	int num_bos;
@@ -68,8 +69,6 @@ struct lima_sched_pipe {
 	void (*task_fini)(struct lima_sched_pipe *pipe);
 	void (*task_error)(struct lima_sched_pipe *pipe);
 	void (*task_mmu_error)(struct lima_sched_pipe *pipe);
-
-	struct work_struct error_work;
 };
 
 int lima_sched_task_init(struct lima_sched_task *task,
