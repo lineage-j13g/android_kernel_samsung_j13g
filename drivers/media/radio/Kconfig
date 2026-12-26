@@ -12,6 +12,16 @@ menuconfig RADIO_ADAPTERS
 
 if RADIO_ADAPTERS && VIDEO_V4L2
 
+config RADIO_BCM_HCI
+	tristate "FM receiver in Broadcom Bluetooth chips"
+	depends on BT && BT_BREDR
+	help
+	  The FM radio inside Broadcom's combined Wi-Fi and Bluetooth chips
+	  such as the BCM43430, controlled through Bluetooth commands.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called radio-bcm-hci.
+
 config RADIO_TEA575X
 	tristate
 

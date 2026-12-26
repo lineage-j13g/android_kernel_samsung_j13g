@@ -38,3 +38,4 @@ obj-$(CONFIG_USB_RAREMONO) += radio-raremono.o
 shark2-objs := radio-shark2.o radio-tea5777.o
 
 ccflags-y += -Isound
+obj-$(CONFIG_RADIO_BCM_HCI) += radio-bcm-hci.o
