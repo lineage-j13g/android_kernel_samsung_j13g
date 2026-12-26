@@ -67,8 +67,24 @@
 	};
 };
 
+&cpu0 {
+	cpu-supply = <&vdd_arm>;
+};
+
+&cpu1 {
+	cpu-supply = <&vdd_arm>;
+};
+
 &pmic {
 	regulators {
+		vdd_arm: vddarm {
+			regulator-name = "vddarm";
+			regulator-min-microvolt = <900000>;
+			regulator-max-microvolt = <1000000>;
+			regulator-always-on;
+			regulator-boot-on;
+		};
+
 		vdd_tsp: vddsim2 {
 			regulator-name = "vddsim2";
 			regulator-min-microvolt = <3000000>;

@@ -316,6 +316,22 @@
 		sprd,syscon-aon-apb = <&aon_apb>;
 	};
 
+	cpu_clk: cpu-clock {
+		compatible = "sprd,scx30g-cpu-clk";
+		#clock-cells = <0>;
+		sprd,syscon-ap-ahb = <&ap_ahb>;
+		sprd,syscon-aon-apb = <&aon_apb>;
+		sprd,syscon-pmu-apb = <&pmu_apb>;
+	};
+
+	/* the memory controller's automatic power mode */
+	idle@30000030 {
+		compatible = "sprd,scx30g-idle";
+		reg = <0x30000030 0x4>;
+		sprd,syscon-ap-ahb = <&ap_ahb>;
+		sprd,syscon-aon-apb = <&aon_apb>;
+	};
+
 	usb_phy: usb-phy {
 		compatible = "sprd,scx30g-usb-phy";
 		clocks = <&ap_ahb_gate CLK_USB_EB>;
