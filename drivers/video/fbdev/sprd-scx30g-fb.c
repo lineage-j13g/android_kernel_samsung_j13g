@@ -59,6 +59,7 @@
 
 /* AP_AHB */
 #define AHB_EB			0x0000
+#define AHB_RST			0x0004
 #define   AHB_DISPC		BIT(1)
 /* AON_APB */
 #define APB_EB1			0x0004
@@ -176,6 +177,10 @@ static void sprd_fb_power_on(struct sprd_fb *sfb)
 
 	sprd_glb_set(sfb->ahb, AHB_EB, AHB_DISPC);
 	sprd_glb_set(sfb->aon, APB_EB1, APB_DISP_EMC);
+	/* it was stopped halfway: start with empty buffers, or the picture shakes */
+	sprd_glb_set(sfb->ahb, AHB_RST, AHB_DISPC);
+	udelay(10);
+	sprd_glb_clr(sfb->ahb, AHB_RST, AHB_DISPC);
 	udelay(10);
 	writel(sfb->saved[0] & ~CTRL_RUN, sfb->dispc + DISPC_CTRL);
 	for (i = 1; i < ARRAY_SIZE(sfb->saved); i++)
