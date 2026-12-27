@@ -39,6 +39,9 @@
 			"AIL", "FM Radio",
 			"AIR", "FM Radio";
 
+		/* low while a plug is in the socket */
+		simple-audio-card,hp-det-gpio = <&d_gpio 237 GPIO_ACTIVE_LOW>;
+
 		simple-audio-card,cpu {
 			sound-dai = <&audio>;
 		};
