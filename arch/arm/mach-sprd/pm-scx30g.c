@@ -4,8 +4,8 @@
  *
  * How much goes off depends on the parameter "depth":
  *
- *   0  the CPU cluster loses its power
- *   1  and the PLLs stop, RAM refreshes itself
+ *   0  the CPUs only wait: the DMA controller keeps the rest awake
+ *   1  the CPU cluster loses its power, PLLs stop, RAM refreshes itself
  *   2  and the 26 MHz crystal stops
  *   3  and the PMIC lowers the core voltage and saves power itself
  *
@@ -114,7 +114,7 @@
 extern char scx30g_iram_sleep[], scx30g_iram_resume[], scx30g_iram_end[];
 extern void scx30g_cpu_resume(void);
 
-enum { DEPTH_CPU, DEPTH_PLL, DEPTH_CRYSTAL, DEPTH_PMIC };
+enum { DEPTH_WAIT, DEPTH_PLL, DEPTH_CRYSTAL, DEPTH_PMIC };
 
 static struct {
 	void __iomem *ahb, *apb, *aon, *pmu, *ddr_mode, *iram;
@@ -128,7 +128,7 @@ static struct {
 
 static unsigned int depth;
 module_param(depth, uint, 0644);
-MODULE_PARM_DESC(depth, "0: CPUs off, 1: PLLs, too, 2: crystal, too, 3: low voltage, too");
+MODULE_PARM_DESC(depth, "0: CPUs wait, 1: CPUs and PLLs off, 2: crystal, too, 3: low voltage, too");
 
 static char last_failure[80] = "none";
 module_param_string(last_failure, last_failure, sizeof(last_failure), 0444);
