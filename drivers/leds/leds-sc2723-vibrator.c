@@ -3,7 +3,8 @@
  * Vibration motor on the Spreadtrum SC2723
  *
  * Offered as the LED "vibrator" with the files Android expects next to it:
- * write milliseconds to "duration", then 1 to "activate".
+ * write milliseconds to "duration", then 1 to "activate".  Android first writes
+ * 1 to "state", as with the transient trigger; the motor only knows on and off.
  *
  * Registers from sprd_vibrator_2723.c of the vendor 3.10 kernel.
  */
@@ -104,7 +105,26 @@ static ssize_t activate_store(struct device *dev, struct device_attribute *attr,
 }
 static DEVICE_ATTR_RW(activate);
 
+static ssize_t state_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
+{
+	return sprintf(buf, "1\n");
+}
+
+static ssize_t state_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t size)
+{
+	bool on;
+	int ret = kstrtobool(buf, &on);
+
+	if (ret)
+		return ret;
+	return on ? size : -EINVAL;
+}
+static DEVICE_ATTR_RW(state);
+
 static struct attribute *sc2723_vibrator_attrs[] = {
+	&dev_attr_state.attr,
 	&dev_attr_duration.attr,
 	&dev_attr_activate.attr,
 	NULL
