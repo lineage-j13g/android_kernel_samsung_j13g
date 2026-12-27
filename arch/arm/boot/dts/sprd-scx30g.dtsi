@@ -276,7 +276,7 @@
 		compatible = "sprd,scx30g-dcam";
 		reg = <0x60800000 0x1000>, <0x60c00000 0x1000>;
 		interrupts = <GIC_SPI 45 IRQ_TYPE_LEVEL_HIGH>;
-		clocks = <&pll_div CLK_312M>, <&pll_div CLK_48M>;
+		clocks = <&pll_div CLK_256M>, <&pll_div CLK_48M>;
 		clock-names = "dcam", "mclk-src";
 		sprd,syscon-aon-apb = <&aon_apb>;
 		sprd,syscon-mm-ahb = <&mm_ahb>;

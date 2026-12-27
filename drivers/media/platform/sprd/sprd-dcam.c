@@ -110,7 +110,7 @@
 #define MM_SENSOR_CFG		0x24
 #define   SENSOR_48M		1
 #define MM_DCAM_CFG		0x2c
-#define   DCAM_312M		3
+#define   DCAM_256M		2
 
 #define DCAM_INPUTS		2
 #define SKIP_FRAMES		3
@@ -571,7 +571,11 @@ static int dcam_power(struct dcam *cam, bool on)
 	}
 	pm_stay_awake(cam->dev);
 	cam->on = true;
-	writel(DCAM_312M, cam->clk + MM_DCAM_CFG);
+	/*
+	 * The vendor takes 312 MHz, but that comes from the modem's PLL, which
+	 * stops when the modem likes.  Then registers work, and nothing else.
+	 */
+	writel(DCAM_256M, cam->clk + MM_DCAM_CFG);
 	scx30g_mm_update(cam->ahb + MM_AHB_EB, 0, MM_DCAM_EB);
 	scx30g_mm_update(cam->ahb + MM_GEN_CKG_CFG, 0, MM_DCAM_CKG_EN);
 	udelay(1);
