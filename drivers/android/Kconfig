@@ -54,6 +54,20 @@ config ANDROID_BINDER_IPC_SELFTEST
 	  exhaustively with combinations of various buffer sizes and
 	  alignments.
 
+config ANDROID_XT_OWNER
+	tristate "Netfilter match for the owner of incoming packets too"
+	depends on NETFILTER_XTABLES && NETFILTER_XT_MATCH_OWNER=n
+	depends on NETFILTER_ADVANCED && INET
+	depends on IPV6 || IPV6=n
+	select NF_SOCKET_IPV4
+	select NF_SOCKET_IPV6 if IP6_NF_IPTABLES
+	---help---
+	  Android 9 uses the match "owner" for packets that come in as well as
+	  for those that go out.  Mainline's, which this replaces, refuses the
+	  former, and Android's firewall and data accounting do not start.
+
+	  Say N for Android 10 and newer.
+
 endif # if ANDROID
 
 endmenu
