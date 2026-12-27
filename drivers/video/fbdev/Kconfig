@@ -2292,7 +2292,7 @@ config FB_HYPERV
 
 config FB_SPRD_SCX30G
 	bool "Spreadtrum SCX30G boot loader display support"
-	depends on (FB = y) && ARCH_SPRD && OF
+	depends on (FB = y) && ARCH_SPRD && OF && !DRM_SPRD
 	select FB_CFB_FILLRECT
 	select FB_CFB_COPYAREA
 	select FB_CFB_IMAGEBLIT

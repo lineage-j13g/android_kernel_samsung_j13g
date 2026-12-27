@@ -2,3 +2,19 @@ config SPRD_SCX30G_DSI
 	bool
 	select GPIOLIB
 	select MFD_SYSCON
+
+config DRM_SPRD
+	bool "Spreadtrum SCX30G display"
+	depends on DRM=y && ARCH_SPRD && OF && CMA
+	select BACKLIGHT_CLASS_DEVICE
+	select BACKLIGHT_LCD_SUPPORT
+	select DRM_KMS_HELPER
+	select DRM_KMS_CMA_HELPER
+	select DRM_GEM_CMA_HELPER
+	select SPRD_SCX30G_DSI
+	help
+	  Display controller, DSI link and panel of phones with the Spreadtrum
+	  SC7727S and its SCX30G relatives: one screen, a layer for RGB and
+	  one below it for video. It takes over the picture of the boot
+	  loader. The device tree must describe the panel, or it cannot be
+	  switched off.
