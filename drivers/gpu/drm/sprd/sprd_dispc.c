@@ -34,6 +34,7 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/seq_file.h>
+#include <linux/timer.h>
 
 #include <soc/sprd/glb.h>
 #include <soc/sprd/scx30g-dsi.h>
@@ -46,6 +47,7 @@
 #define   CTRL_DITHER		BIT(6)
 #define   CTRL_POWER		BIT(7)
 #define DISPC_SIZE_XY		0x04
+#define DISPC_RSTN		0x08		/* the panel, on some boards */
 #define DISPC_BUF_THRES		0x0c
 /* fetch at 0x960 words left; less runs dry when the memory is slow to wake */
 #define   BUF_THRES_SCX30G	(0x960 << 16 | 0x960)
@@ -107,6 +109,8 @@
 
 /* a settings change without UPDATE_DONE counts as done after this many frames */
 #define UPDATE_FRAMES		3
+/* and after this time if there is no interrupt at all */
+#define UPDATE_TIMEOUT		msecs_to_jiffies(100)
 
 struct sprd_dispc {
 	struct device *dev;
@@ -124,6 +128,7 @@ struct sprd_dispc {
 
 	/* what the boot loader chose */
 	u32 ctrl, dpi_ctrl, h_timing, v_timing;
+	u32 rstn, img_size, img_pitch;
 
 	bool powered;			/* registers have a clock */
 	bool dark;			/* light is off until the next picture */
@@ -134,7 +139,8 @@ struct sprd_dispc {
 	u32 int_en;
 	struct drm_pending_vblank_event *event;
 	int event_frames;
-	unsigned int updates, frames, underflows, silent, early;
+	struct timer_list event_timer;
+	unsigned int updates, frames, underflows, silent, early, lost;
 };
 
 static bool panel_off = true;
@@ -222,6 +228,9 @@ static void dispc_power_on(struct sprd_dispc *dispc)
 	sprd_glb_clr(dispc->ahb, AHB_RST, AHB_DISPC);
 	udelay(10);
 	dispc_write(dispc, dispc->ctrl & ~CTRL_RUN, DISPC_CTRL);
+	dispc_write(dispc, dispc->rstn, DISPC_RSTN);
+	dispc_write(dispc, dispc->img_size, DISPC_IMG_SIZE_XY);
+	dispc_write(dispc, dispc->img_pitch, DISPC_IMG_PITCH);
 	dispc_write(dispc, dispc->h_timing, DISPC_DPI_H_TIMING);
 	dispc_write(dispc, dispc->v_timing, DISPC_DPI_V_TIMING);
 	dispc_write(dispc, dispc->dpi_ctrl | DPI_UPDATE_SW_ONLY,
@@ -261,6 +270,35 @@ static void dispc_update(struct sprd_dispc *dispc)
 
 /* ---- interrupt ---- */
 
+static void dispc_send_event(struct sprd_dispc *dispc,
+			     struct drm_pending_vblank_event *event)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&dispc->crtc.dev->event_lock, flags);
+	drm_crtc_send_vblank_event(&dispc->crtc, event);
+	spin_unlock_irqrestore(&dispc->crtc.dev->event_lock, flags);
+	drm_crtc_vblank_put(&dispc->crtc);
+}
+
+static void dispc_event_timeout(struct timer_list *t)
+{
+	struct sprd_dispc *dispc = from_timer(dispc, t, event_timer);
+	struct drm_pending_vblank_event *event = NULL;
+	unsigned long flags;
+
+	spin_lock_irqsave(&dispc->lock, flags);
+	if (dispc->event) {
+		dispc->lost++;
+		swap(event, dispc->event);
+	}
+	spin_unlock_irqrestore(&dispc->lock, flags);
+	if (event) {
+		dev_warn_once(dispc->dev, "no interrupt after an update\n");
+		dispc_send_event(dispc, event);
+	}
+}
+
 static irqreturn_t dispc_irq(int irq, void *data)
 {
 	struct sprd_dispc *dispc = data;
@@ -275,8 +313,12 @@ static irqreturn_t dispc_irq(int irq, void *data)
 	status = dispc_read(dispc, DISPC_INT_STATUS);
 	dispc_write(dispc, status, DISPC_INT_CLR);
 
-	if (status & INT_ERR)
+	if (status & INT_ERR) {
+		/* once per update, or a starved controller stops the CPU */
 		dispc->underflows++;
+		dispc->int_en &= ~INT_ERR;
+		dispc_write(dispc, dispc->int_en, DISPC_INT_EN);
+	}
 	if (status & INT_VSYNC) {
 		dispc->frames++;
 		if (dispc->event && ++dispc->event_frames == UPDATE_FRAMES) {
@@ -294,14 +336,8 @@ static irqreturn_t dispc_irq(int irq, void *data)
 
 	if (status & INT_VSYNC)
 		drm_crtc_handle_vblank(&dispc->crtc);
-	if (event) {
-		unsigned long flags;
-
-		spin_lock_irqsave(&dispc->crtc.dev->event_lock, flags);
-		drm_crtc_send_vblank_event(&dispc->crtc, event);
-		spin_unlock_irqrestore(&dispc->crtc.dev->event_lock, flags);
-		drm_crtc_vblank_put(&dispc->crtc);
-	}
+	if (event)
+		dispc_send_event(dispc, event);
 	return status ? IRQ_HANDLED : IRQ_NONE;
 }
 
@@ -401,7 +437,34 @@ static void sprd_crtc_atomic_flush(struct drm_crtc *crtc,
 	if (event)
 		dispc->event = event;
 	dispc->event_frames = 0;
+	dispc->int_en |= INT_ERR;
+	dispc_write(dispc, dispc->int_en, DISPC_INT_EN);
 	spin_unlock_irqrestore(&dispc->lock, flags);
+	if (event)
+		mod_timer(&dispc->event_timer, jiffies + UPDATE_TIMEOUT);
+}
+
+/*
+ * A program that flips without asking for an event has no way to know when
+ * the previous flip is over.  TWRP is one, and gives up when told -EBUSY, so
+ * let it wait here.  Everyone else gets the usual answer.
+ */
+static int sprd_crtc_page_flip(struct drm_crtc *crtc,
+			       struct drm_framebuffer *fb,
+			       struct drm_pending_vblank_event *event,
+			       uint32_t flags,
+			       struct drm_modeset_acquire_ctx *ctx)
+{
+	struct drm_crtc_commit *commit = crtc->state->commit;
+	long ret;
+
+	if (!event && commit) {
+		ret = wait_for_completion_interruptible_timeout(
+				&commit->flip_done, 2 * UPDATE_TIMEOUT);
+		if (ret < 0)
+			return ret;
+	}
+	return drm_atomic_helper_page_flip(crtc, fb, event, flags, ctx);
 }
 
 static const struct drm_crtc_helper_funcs sprd_crtc_helper_funcs = {
@@ -415,7 +478,7 @@ static const struct drm_crtc_funcs sprd_crtc_funcs = {
 	.reset			= drm_atomic_helper_crtc_reset,
 	.destroy		= drm_crtc_cleanup,
 	.set_config		= drm_atomic_helper_set_config,
-	.page_flip		= drm_atomic_helper_page_flip,
+	.page_flip		= sprd_crtc_page_flip,
 	.atomic_duplicate_state	= drm_atomic_helper_crtc_duplicate_state,
 	.atomic_destroy_state	= drm_atomic_helper_crtc_destroy_state,
 	.enable_vblank		= sprd_crtc_enable_vblank,
@@ -690,6 +753,9 @@ static int dispc_read_mode(struct sprd_dispc *dispc)
 			  ~(DPI_UPDATE | DPI_UPDATE_SW_ONLY);
 	h = dispc->h_timing = dispc_read(dispc, DISPC_DPI_H_TIMING);
 	v = dispc->v_timing = dispc_read(dispc, DISPC_DPI_V_TIMING);
+	dispc->rstn = dispc_read(dispc, DISPC_RSTN);
+	dispc->img_size = dispc_read(dispc, DISPC_IMG_SIZE_XY);
+	dispc->img_pitch = dispc_read(dispc, DISPC_IMG_PITCH);
 	mode->hdisplay = size & 0xfff;
 	mode->vdisplay = size >> 16 & 0xfff;
 	if (!(dispc->ctrl & CTRL_ENABLE) || !(dispc->ctrl & CTRL_RUN) ||
@@ -777,6 +843,7 @@ int sprd_dispc_init(struct drm_device *drm)
 		return -ENOMEM;
 	dispc->dev = dev;
 	spin_lock_init(&dispc->lock);
+	timer_setup(&dispc->event_timer, dispc_event_timeout, 0);
 	drm->dev_private = dispc;
 
 	dispc->regs = devm_ioremap_resource(dev,
@@ -818,7 +885,10 @@ int sprd_dispc_init(struct drm_device *drm)
 
 void sprd_dispc_stop(struct drm_device *drm)
 {
-	dispc_irq_off(drm->dev_private);
+	struct sprd_dispc *dispc = drm->dev_private;
+
+	dispc_irq_off(dispc);
+	del_timer_sync(&dispc->event_timer);
 }
 
 void sprd_dispc_show(struct drm_device *drm, struct seq_file *m)
@@ -827,9 +897,9 @@ void sprd_dispc_show(struct drm_device *drm, struct seq_file *m)
 	unsigned long flags;
 
 	spin_lock_irqsave(&dispc->lock, flags);
-	seq_printf(m, "updates %u, frames %u, underflows %u, silent %u, early %u\n",
+	seq_printf(m, "updates %u, frames %u, underflows %u, silent %u, early %u, lost %u\n",
 		   dispc->updates, dispc->frames, dispc->underflows,
-		   dispc->silent, dispc->early);
+		   dispc->silent, dispc->early, dispc->lost);
 	if (dispc->int_en)
 		seq_printf(m, "OSD %08x at %08x, IMG %08x at %08x\n",
 			   dispc_read(dispc, SHDW_OSD_CTRL),
