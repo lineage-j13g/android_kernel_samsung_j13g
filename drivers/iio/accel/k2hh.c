@@ -2,7 +2,8 @@
 /*
  * STMicroelectronics K2HH accelerometer
  *
- * Measures on request at +-2 g and sleeps in between.
+ * Measures on request at +-2 g and goes to sleep when nobody has asked for
+ * a while, so that a program that reads often need not wait every time.
  *
  * Registers from k2hh.c of the vendor 3.10 kernel.
  */
@@ -10,6 +11,8 @@
 #include <linux/i2c.h>
 #include <linux/iio/iio.h>
 #include <linux/module.h>
+#include <linux/pm.h>
+#include <linux/workqueue.h>
 
 #define K2HH_WHO_AM_I		0x0f
 #define   K2HH_CHIP_ID		0x41
@@ -20,35 +23,67 @@
 #define   CTRL4_2G		0xcc		/* filter on, address counts */
 #define K2HH_OUT		0x28
 
+#define K2HH_IDLE		msecs_to_jiffies(1500)
+
 #define K2HH_SCALE_NANO		598206		/* 61 ug per step in m/s^2 */
 
 struct k2hh {
 	struct i2c_client *client;
 	struct mutex lock;		/* power and one measurement */
+	struct delayed_work idle;
+	bool on;
 	struct iio_mount_matrix orientation;
 };
+
+static void k2hh_switch_off(struct k2hh *acc)
+{
+	mutex_lock(&acc->lock);
+	if (acc->on)
+		i2c_smbus_write_byte_data(acc->client, K2HH_CTRL1, CTRL1_OFF);
+	acc->on = false;
+	mutex_unlock(&acc->lock);
+}
+
+static void k2hh_idle(struct work_struct *work)
+{
+	k2hh_switch_off(container_of(work, struct k2hh, idle.work));
+}
+
+static void k2hh_stop(void *data)
+{
+	struct k2hh *acc = data;
+
+	cancel_delayed_work_sync(&acc->idle);
+	k2hh_switch_off(acc);
+}
 
 static int k2hh_read_axis(struct k2hh *acc, int axis, int *val)
 {
 	struct i2c_client *client = acc->client;
 	__le16 raw;
-	int ret, off;
+	int ret = 0;
 
 	mutex_lock(&acc->lock);
-	ret = i2c_smbus_write_byte_data(client, K2HH_CTRL1, CTRL1_100HZ);
+	if (!acc->on) {
+		ret = i2c_smbus_write_byte_data(client, K2HH_CTRL1,
+						CTRL1_100HZ);
+		if (!ret) {
+			acc->on = true;
+			msleep(30);	/* the first samples are not settled */
+		}
+	}
 	if (!ret) {
-		msleep(30);		/* the first samples are not settled */
 		ret = i2c_smbus_read_i2c_block_data(client, K2HH_OUT + axis * 2,
 						    sizeof(raw), (u8 *)&raw);
 		if (ret >= 0)
 			ret = ret == sizeof(raw) ? 0 : -EIO;
 	}
-	off = i2c_smbus_write_byte_data(client, K2HH_CTRL1, CTRL1_OFF);
 	mutex_unlock(&acc->lock);
+	mod_delayed_work(system_wq, &acc->idle, K2HH_IDLE);
 
 	if (!ret)
 		*val = (s16)le16_to_cpu(raw);
-	return ret ?: off;
+	return ret;
 }
 
 static int k2hh_read_raw(struct iio_dev *indio_dev,
@@ -116,6 +151,8 @@ static int k2hh_probe(struct i2c_client *client, const struct i2c_device_id *id)
 	acc = iio_priv(indio_dev);
 	acc->client = client;
 	mutex_init(&acc->lock);
+	INIT_DELAYED_WORK(&acc->idle, k2hh_idle);
+	i2c_set_clientdata(client, acc);
 
 	ret = i2c_smbus_read_byte_data(client, K2HH_WHO_AM_I);
 	if (ret < 0)
@@ -130,6 +167,8 @@ static int k2hh_probe(struct i2c_client *client, const struct i2c_device_id *id)
 	if (!ret)
 		ret = of_iio_read_mount_matrix(dev, "mount-matrix",
 					       &acc->orientation);
+	if (!ret)
+		ret = devm_add_action_or_reset(dev, k2hh_stop, acc);
 	if (ret)
 		return ret;
 
@@ -141,6 +180,14 @@ static int k2hh_probe(struct i2c_client *client, const struct i2c_device_id *id)
 	indio_dev->num_channels = ARRAY_SIZE(k2hh_channels);
 	return devm_iio_device_register(dev, indio_dev);
 }
+
+static int __maybe_unused k2hh_suspend(struct device *dev)
+{
+	k2hh_stop(dev_get_drvdata(dev));
+	return 0;
+}
+
+static SIMPLE_DEV_PM_OPS(k2hh_pm_ops, k2hh_suspend, NULL);
 
 static const struct of_device_id k2hh_of_match[] = {
 	{ .compatible = "st,k2hh" },
@@ -160,6 +207,7 @@ static struct i2c_driver k2hh_driver = {
 	.driver		= {
 		.name		= "k2hh",
 		.of_match_table	= k2hh_of_match,
+		.pm		= &k2hh_pm_ops,
 	},
 };
 module_i2c_driver(k2hh_driver);
