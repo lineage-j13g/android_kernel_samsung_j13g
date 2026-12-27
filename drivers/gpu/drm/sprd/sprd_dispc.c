@@ -90,11 +90,6 @@
 #define   DPI_UPDATE		BIT(5)
 #define DISPC_DPI_H_TIMING	0x84
 #define DISPC_DPI_V_TIMING	0x88
-/* read only: what the picture on the screen uses */
-#define SHDW_IMG_CTRL		0xc0
-#define SHDW_IMG_Y_BASE		0xc4
-#define SHDW_OSD_CTRL		0xe0
-#define SHDW_OSD_BASE		0xe4
 
 /* AP_AHB */
 #define AHB_EB			0x0000
@@ -140,7 +135,7 @@ struct sprd_dispc {
 	struct drm_pending_vblank_event *event;
 	int event_frames;
 	struct timer_list event_timer;
-	unsigned int updates, frames, underflows, silent, early, lost;
+	unsigned int updates, frames, underflows, silent, lost;
 };
 
 static bool panel_off = true;
@@ -326,12 +321,8 @@ static irqreturn_t dispc_irq(int irq, void *data)
 			swap(event, dispc->event);
 		}
 	}
-	if ((status & INT_UPDATE_DONE) && dispc->event) {
-		if (dispc_read(dispc, SHDW_OSD_BASE) !=
-		    dispc_read(dispc, DISPC_OSD_BASE))
-			dispc->early++;
+	if ((status & INT_UPDATE_DONE) && dispc->event)
 		swap(event, dispc->event);
-	}
 	spin_unlock(&dispc->lock);
 
 	if (status & INT_VSYNC)
@@ -897,15 +888,15 @@ void sprd_dispc_show(struct drm_device *drm, struct seq_file *m)
 	unsigned long flags;
 
 	spin_lock_irqsave(&dispc->lock, flags);
-	seq_printf(m, "updates %u, frames %u, underflows %u, silent %u, early %u, lost %u\n",
+	seq_printf(m, "updates %u, frames %u, underflows %u, silent %u, lost %u\n",
 		   dispc->updates, dispc->frames, dispc->underflows,
-		   dispc->silent, dispc->early, dispc->lost);
+		   dispc->silent, dispc->lost);
 	if (dispc->int_en)
 		seq_printf(m, "OSD %08x at %08x, IMG %08x at %08x\n",
-			   dispc_read(dispc, SHDW_OSD_CTRL),
-			   dispc_read(dispc, SHDW_OSD_BASE),
-			   dispc_read(dispc, SHDW_IMG_CTRL),
-			   dispc_read(dispc, SHDW_IMG_Y_BASE));
+			   dispc_read(dispc, DISPC_OSD_CTRL),
+			   dispc_read(dispc, DISPC_OSD_BASE),
+			   dispc_read(dispc, DISPC_IMG_CTRL),
+			   dispc_read(dispc, DISPC_IMG_Y_BASE));
 	else
 		seq_puts(m, "off\n");
 	spin_unlock_irqrestore(&dispc->lock, flags);
