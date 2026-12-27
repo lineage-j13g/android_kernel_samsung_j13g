@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
-#ifndef __SPRD_SCX30G_DSI_H
-#define __SPRD_SCX30G_DSI_H
+#ifndef __SOC_SPRD_SCX30G_DSI_H
+#define __SOC_SPRD_SCX30G_DSI_H
 
 struct device;
 struct sprd_dsi;

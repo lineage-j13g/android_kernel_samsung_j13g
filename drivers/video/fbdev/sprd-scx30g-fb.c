@@ -5,7 +5,8 @@
  * The boot loader has set up the panel, DSI and the pixel clock, and shows a
  * 16bpp picture.  This driver keeps all that and only changes layer OSD1 to
  * 32bpp with a second buffer for page flipping.  Blanking switches the panel,
- * the link and the controller off if the panel is known (sprd-scx30g-dsi.c).
+ * the link and the controller off if the panel is known (sprd_dsi.c in
+ * drivers/gpu/drm/sprd).
  *
  * Layer setup, buffer threshold and the order of switching from
  * sprdfb_dispc.c of the vendor 3.10 kernel.
@@ -26,7 +27,7 @@
 
 #include <soc/sprd/glb.h>
 
-#include "sprd-scx30g-dsi.h"
+#include <soc/sprd/scx30g-dsi.h>
 
 #define DISPC_CTRL		0x00
 #define   CTRL_ENABLE		BIT(0)

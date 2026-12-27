@@ -1,0 +1,4 @@
+config SPRD_SCX30G_DSI
+	bool
+	select GPIOLIB
+	select MFD_SYSCON

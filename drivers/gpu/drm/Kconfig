@@ -336,6 +336,8 @@ source "drivers/gpu/drm/pl111/Kconfig"
 
 source "drivers/gpu/drm/tve200/Kconfig"
 
+source "drivers/gpu/drm/sprd/Kconfig"
+
 source "drivers/gpu/drm/xen/Kconfig"
 
 # Keep legacy drivers last

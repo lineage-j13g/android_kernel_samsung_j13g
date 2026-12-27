@@ -28,7 +28,7 @@
 
 #include <soc/sprd/glb.h>
 
-#include "sprd-scx30g-dsi.h"
+#include <soc/sprd/scx30g-dsi.h>
 
 #define DSI_VERSION		0x00
 #define   DSI_VERSION_1_21	0x3132312a

@@ -2298,8 +2298,8 @@ config FB_SPRD_SCX30G
 	select FB_CFB_IMAGEBLIT
 	select BACKLIGHT_LCD_SUPPORT
 	select BACKLIGHT_CLASS_DEVICE
-	select GPIOLIB
 	select MFD_SYSCON
+	select SPRD_SCX30G_DSI
 	help
 	  Framebuffer on the display that the boot loader left running, for
 	  the Spreadtrum SC7727S and its SCX30G relatives. It changes the
