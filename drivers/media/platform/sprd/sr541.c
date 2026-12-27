@@ -12,7 +12,7 @@
  *
  * The first "mode", with neither width nor height, is the general set-up.
  *
- * Power-up order and delays: sensor_power_j13g.c of the vendor 3.10 kernel.
+ * Power-up order and delays: sprd_sensor/power of the vendor 3.10 kernel.
  */
 #include <linux/clk.h>
 #include <linux/delay.h>
