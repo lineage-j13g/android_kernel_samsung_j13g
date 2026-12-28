@@ -12,10 +12,11 @@ config SND_SOC_SPRD_SCX30G
 
 config SND_SOC_SC2723
 	tristate "SC2723 PMIC audio codec"
-	depends on OF
+	depends on OF && GPIOLIB && IIO
 	select REGMAP
+	select SND_JACK
 	help
 	  Speaker, earpiece, headphone and microphone amplifiers in the
-	  Spreadtrum SC2723 power management chip.
+	  Spreadtrum SC2723 power management chip, and its headset socket.
 
 endmenu

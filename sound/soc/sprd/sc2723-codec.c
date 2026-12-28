@@ -10,22 +10,33 @@
  *
  * Sequences and waits from sound/soc/sprd/codec/sprd/v4 of the vendor 3.10
  * kernel.  Not here: feeding microphones or line-in straight to an output,
- * class D, plug and button detection, sounding the alarm on overvoltage.
+ * class D, sounding the alarm on overvoltage.
+ *
+ * Boards tell a plug and a pressed headset button by two GPIOs.  What kind of
+ * plug and which button, only the voltage at the headset microphone tells.
  */
 #include <linux/delay.h>
+#include <linux/gpio/consumer.h>
+#include <linux/iio/consumer.h>
+#include <linux/interrupt.h>
+#include <linux/input.h>
+#include <linux/irq.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 
+#include <sound/jack.h>
 #include <sound/soc.h>
 #include <sound/tlv.h>
 
 /* PMIC globals */
 #define MODULE_EN		0x800
 #define   MODULE_EN_AUD		BIT(4)
+#define   MODULE_EN_HDT		BIT(5)
 #define CLK_EN			0x804
 #define   CLK_EN_AUD		(BIT(1) | BIT(0))	/* 6.5 MHz, link */
+#define   CLK_EN_HDT		(BIT(4) | BIT(3))
 #define RTC_CLK_EN		0x808
 #define   RTC_CLK_EN_AUD	BIT(4)
 #define ARM_RST			0x80c
@@ -50,6 +61,7 @@
 #define   VB_EN			9
 #define   VBO_EN		8
 #define   HEADMICBIAS_EN	7
+#define   HEADMIC_SLEEP		BIT(6)	/* bias at low power, no recording */
 #define ANA_PMU1		0x604
 #define   BG_EN			15
 #define   BG_IBIAS_EN		14
@@ -60,6 +72,7 @@
 #define   MICBIAS_EN		9
 #define   AUXMICBIAS_EN		8
 #define   LDOCG_LOAD		GENMASK(3, 1)	/* how it follows the load */
+#define   HDT_POWER		BIT(0)
 #define ANA_PMU3		0x60c
 #define   PA_AB_I		GENMASK(13, 11)
 #define ANA_PMU5		0x614
@@ -116,6 +129,17 @@
 #define ANA_CDC14		0x654
 #define   CG_GAIN		GENMASK(15, 7)
 #define   CG_GAIN_0DB		(0x10 << 10 | 7 << 7)
+#define ANA_HDT0		0x668
+#define   HDT_V2ADC_EN		BIT(15)
+#define   HDT_ADC_SEL		GENMASK(14, 11)
+#define   HDT_ADC_HEADMIC	(1 << 11)
+#define   HDT_INS_PD		BIT(10)
+#define   HDT_INS_VREF		GENMASK(9, 8)	/* 0: 2.7 V */
+#define   HDT_PD		BIT(7)
+#define   HDT_SDET		GENMASK(6, 5)
+#define   HDT_SDET_2V5		(1 << 5)
+#define   HDT_BUTTON		GENMASK(4, 1)
+#define   HDT_BUTTON_0V95	(1 << 1)
 #define ANA_HDT1		0x66c
 #define   HEAD_L_INT_PU_PD	BIT(14)
 #define ANA_STS0		0x674
@@ -128,9 +152,22 @@
 #define   AUDIFA_ADCL_EN	10
 #define   AUDIFA_DACL_EN	9
 
+#define HEADSET_BUTTONS		3
+#define PLUG_SETTLE_MS		70
+#define BUTTON_SETTLE_MS	20
+
 struct sc2723_codec {
 	struct regmap *map;
 	bool first_revision;
+
+	/* headset socket; without the GPIO, there is no jack */
+	struct snd_soc_component *component;
+	struct gpio_desc *plug_gpio, *button_gpio;
+	struct iio_channel *mic_adc;
+	u32 mic_min, button_max[HEADSET_BUTTONS];
+	struct snd_soc_jack jack;
+	struct delayed_work plug_work, button_work;
+	bool plugged, mic;	/* plug_work only */
 };
 
 static struct sc2723_codec *sc2723_widget(struct snd_soc_dapm_widget *w)
@@ -146,7 +183,8 @@ static int sc2723_power_event(struct snd_soc_dapm_widget *w,
 	struct regmap *map = sc2723_widget(w)->map;
 
 	if (SND_SOC_DAPM_EVENT_OFF(event)) {
-		regmap_update_bits(map, ANA_PMU0, OVP_LDO, 0);
+		regmap_update_bits(map, ANA_PMU0, OVP_LDO | HEADMIC_SLEEP,
+				   HEADMIC_SLEEP);
 		regmap_update_bits(map, CLK_EN, CLK_EN_AUD, 0);
 		return regmap_update_bits(map, RTC_CLK_EN, RTC_CLK_EN_AUD, 0);
 	}
@@ -159,7 +197,8 @@ static int sc2723_power_event(struct snd_soc_dapm_widget *w,
 	regmap_write(map, AUD_SLP_CTRL, 0);	/* stay on in deep sleep */
 	regmap_update_bits(map, ANA_PMU1, SEL_VCMI | VCMI_FAST_EN,
 			   SEL_VCMI | VCMI_FAST_EN);
-	return regmap_update_bits(map, ANA_PMU0, OVP_LDO, OVP_LDO);
+	return regmap_update_bits(map, ANA_PMU0, OVP_LDO | HEADMIC_SLEEP,
+				  OVP_LDO);
 }
 
 static int sc2723_adc_clk_event(struct snd_soc_dapm_widget *w,
@@ -176,14 +215,17 @@ static int sc2723_adc_clk_event(struct snd_soc_dapm_widget *w,
 }
 
 /* the right amplifier settles only through its bypass */
-static int sc2723_adcr_event(struct snd_soc_dapm_widget *w,
-			     struct snd_kcontrol *kcontrol, int event)
+static int sc2723_settle_adcr(struct regmap *map)
 {
-	struct regmap *map = sc2723_widget(w)->map;
-
 	regmap_update_bits(map, ANA_CDC1, ADCPGAR_BYP, ADCPGAR_BYP_HEADMIC);
 	msleep(100);
 	return regmap_update_bits(map, ANA_CDC1, ADCPGAR_BYP, 0);
+}
+
+static int sc2723_adcr_event(struct snd_soc_dapm_widget *w,
+			     struct snd_kcontrol *kcontrol, int event)
+{
+	return sc2723_settle_adcr(sc2723_widget(w)->map);
 }
 
 /* ---- outputs ---- */
@@ -475,6 +517,203 @@ static const struct snd_soc_dapm_route sc2723_routes[] = {
 	{ "Link ADCR", NULL, "ADC Clock" },
 };
 
+/* ---- headset socket ---- */
+
+static const int sc2723_buttons[HEADSET_BUTTONS] = {
+	SND_JACK_BTN_0, SND_JACK_BTN_1, SND_JACK_BTN_2,
+};
+
+static const int sc2723_button_keys[HEADSET_BUTTONS] = {
+	KEY_MEDIA, KEY_VOLUMEUP, KEY_VOLUMEDOWN,
+};
+
+#define JACK_BUTTONS	(SND_JACK_BTN_0 | SND_JACK_BTN_1 | SND_JACK_BTN_2)
+
+static void sc2723_headset_bias(struct sc2723_codec *codec, bool on)
+{
+	struct snd_soc_dapm_context *dapm =
+		snd_soc_component_get_dapm(codec->component);
+
+	/* buttons need the bias, also while nobody records */
+	if (on)
+		snd_soc_dapm_force_enable_pin(dapm, "Headset Mic Bias");
+	else
+		snd_soc_dapm_disable_pin(dapm, "Headset Mic Bias");
+	snd_soc_dapm_sync(dapm);
+}
+
+/* voltage at the microphone contact, or an error */
+static int sc2723_headset_measure(struct sc2723_codec *codec, int wait_ms)
+{
+	struct snd_soc_dapm_context *dapm =
+		snd_soc_component_get_dapm(codec->component);
+	struct regmap *map = codec->map;
+	int i, val, sum = 0, ret = 0;
+
+	regmap_update_bits(map, ANA_HDT0, HDT_V2ADC_EN | HDT_ADC_SEL,
+			   HDT_V2ADC_EN | HDT_ADC_HEADMIC);
+	/* playing or recording may start or stop at any time */
+	snd_soc_dapm_force_enable_pin(dapm, "Power");
+	snd_soc_dapm_sync(dapm);
+	msleep(wait_ms);
+	for (i = 0; i < 50 && ret >= 0; i++) {
+		ret = iio_read_channel_raw(codec->mic_adc, &val);
+		sum += val;
+	}
+	snd_soc_dapm_disable_pin(dapm, "Power");
+	snd_soc_dapm_sync(dapm);
+	regmap_update_bits(map, ANA_HDT0, HDT_V2ADC_EN | HDT_ADC_SEL, 0);
+	return ret < 0 ? ret : sum / 50;
+}
+
+static void sc2723_plug_work(struct work_struct *work)
+{
+	struct sc2723_codec *codec = container_of(work, struct sc2723_codec,
+						  plug_work.work);
+	struct device *dev = codec->component->dev;
+	bool plugged = gpiod_get_value_cansleep(codec->plug_gpio) > 0;
+	int level;
+
+	if (!codec->component->card->instantiated) {
+		mod_delayed_work(system_freezable_wq, &codec->plug_work, HZ);
+		return;
+	}
+	if (plugged == codec->plugged)
+		return;
+	if (!plugged) {
+		if (codec->mic) {
+			disable_irq(gpiod_to_irq(codec->button_gpio));
+			cancel_delayed_work_sync(&codec->button_work);
+			sc2723_headset_bias(codec, false);
+		}
+		codec->plugged = codec->mic = false;
+		snd_soc_jack_report(&codec->jack, 0,
+				    SND_JACK_HEADSET | JACK_BUTTONS);
+		return;
+	}
+
+	sc2723_headset_bias(codec, true);
+	regmap_update_bits(codec->map, ANA_PMU1, HDT_POWER, HDT_POWER);
+	regmap_update_bits(codec->map, ANA_HDT0, HDT_INS_PD | HDT_PD |
+			   HDT_INS_VREF | HDT_SDET | HDT_BUTTON,
+			   HDT_SDET_2V5 | HDT_BUTTON_0V95);
+	level = sc2723_headset_measure(codec, 150);
+	if (level >= 0 && level < codec->mic_min)
+		level = sc2723_headset_measure(codec, 150);
+	/* pulled out again: the interrupt has queued this work once more */
+	if (gpiod_get_value_cansleep(codec->plug_gpio) <= 0) {
+		sc2723_headset_bias(codec, false);
+		return;
+	}
+	codec->plugged = true;
+	codec->mic = level >= (int)codec->mic_min;
+	dev_info(dev, "plug with%s microphone (%d)\n",
+		 codec->mic ? "" : "out", level);
+	snd_soc_jack_report(&codec->jack, codec->mic ? SND_JACK_HEADSET :
+			    SND_JACK_HEADPHONE, SND_JACK_HEADSET);
+	if (codec->mic)
+		enable_irq(gpiod_to_irq(codec->button_gpio));
+	else
+		sc2723_headset_bias(codec, false);
+}
+
+static void sc2723_button_work(struct work_struct *work)
+{
+	struct sc2723_codec *codec = container_of(work, struct sc2723_codec,
+						  button_work.work);
+	int i, level;
+
+	if (gpiod_get_value_cansleep(codec->button_gpio) <= 0) {
+		if (codec->jack.status & JACK_BUTTONS) {
+			snd_soc_jack_report(&codec->jack, 0, JACK_BUTTONS);
+			sc2723_settle_adcr(codec->map);
+		}
+		return;
+	}
+	if (codec->jack.status & JACK_BUTTONS)
+		return;
+	level = sc2723_headset_measure(codec, 1);
+	/* a plug that leaves the socket looks like a button, too */
+	if (level < 0 || gpiod_get_value_cansleep(codec->button_gpio) <= 0 ||
+	    gpiod_get_value_cansleep(codec->plug_gpio) <= 0)
+		return;
+	dev_dbg(codec->component->dev, "button %d\n", level);
+	for (i = 0; i < HEADSET_BUTTONS; i++)
+		if (level <= codec->button_max[i])
+			break;
+	if (i < HEADSET_BUTTONS)
+		snd_soc_jack_report(&codec->jack, sc2723_buttons[i],
+				    JACK_BUTTONS);
+}
+
+static irqreturn_t sc2723_plug_irq(int irq, void *data)
+{
+	struct sc2723_codec *codec = data;
+
+	pm_wakeup_event(codec->component->dev, 2000);
+	mod_delayed_work(system_freezable_wq, &codec->plug_work,
+			 msecs_to_jiffies(PLUG_SETTLE_MS));
+	return IRQ_HANDLED;
+}
+
+static irqreturn_t sc2723_button_irq(int irq, void *data)
+{
+	struct sc2723_codec *codec = data;
+
+	mod_delayed_work(system_freezable_wq, &codec->button_work,
+			 msecs_to_jiffies(BUTTON_SETTLE_MS));
+	return IRQ_HANDLED;
+}
+
+static int sc2723_jack_probe(struct sc2723_codec *codec)
+{
+	struct snd_soc_component *component = codec->component;
+	int i, ret;
+
+	if (!codec->plug_gpio)
+		return 0;
+	ret = snd_soc_card_jack_new(component->card, "Headset",
+				    SND_JACK_HEADSET | JACK_BUTTONS,
+				    &codec->jack, NULL, 0);
+	if (ret)
+		return ret;
+	for (i = 0; i < HEADSET_BUTTONS; i++)
+		snd_jack_set_key(codec->jack.jack, sc2723_buttons[i],
+				 sc2723_button_keys[i]);
+
+	regmap_update_bits(codec->map, MODULE_EN, MODULE_EN_HDT, MODULE_EN_HDT);
+	regmap_update_bits(codec->map, CLK_EN, CLK_EN_HDT, CLK_EN_HDT);
+	codec->plugged = codec->mic = false;
+
+	irq_set_status_flags(gpiod_to_irq(codec->button_gpio), IRQ_NOAUTOEN);
+	ret = request_irq(gpiod_to_irq(codec->button_gpio), sc2723_button_irq,
+			  IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
+			  "headset-button", codec);
+	if (ret)
+		return ret;
+	ret = request_irq(gpiod_to_irq(codec->plug_gpio), sc2723_plug_irq,
+			  IRQF_TRIGGER_RISING | IRQF_TRIGGER_FALLING,
+			  "headset-plug", codec);
+	if (ret) {
+		free_irq(gpiod_to_irq(codec->button_gpio), codec);
+		return ret;
+	}
+	mod_delayed_work(system_freezable_wq, &codec->plug_work, 0);
+	return 0;
+}
+
+static void sc2723_jack_remove(struct sc2723_codec *codec)
+{
+	if (!codec->plug_gpio)
+		return;
+	free_irq(gpiod_to_irq(codec->plug_gpio), codec);
+	cancel_delayed_work_sync(&codec->plug_work);
+	free_irq(gpiod_to_irq(codec->button_gpio), codec);
+	cancel_delayed_work_sync(&codec->button_work);
+	regmap_update_bits(codec->map, CLK_EN, CLK_EN_HDT, 0);
+	regmap_update_bits(codec->map, MODULE_EN, MODULE_EN_HDT, 0);
+}
+
 static int sc2723_component_probe(struct snd_soc_component *component)
 {
 	struct sc2723_codec *codec = snd_soc_component_get_drvdata(component);
@@ -502,13 +741,19 @@ static int sc2723_component_probe(struct snd_soc_component *component)
 	regmap_write(map, ANA_CDC11, 8 << 12);
 	regmap_write(map, ANA_CDC12, 10 << 12 | 8 << 8 | 8 << 4);
 	regmap_write(map, ANA_CDC9, 24 << 10 | 24 << 4);
-	return regmap_write(map, ANA_CDC8, 3 << 14 | 3 << 12 | 3 << 10);
+	ret = regmap_write(map, ANA_CDC8, 3 << 14 | 3 << 12 | 3 << 10);
+	if (ret)
+		return ret;
+	codec->component = component;
+	return sc2723_jack_probe(codec);
 }
 
 static void sc2723_component_remove(struct snd_soc_component *component)
 {
 	struct sc2723_codec *codec = snd_soc_component_get_drvdata(component);
 
+	sc2723_jack_remove(codec);
+	codec->component = NULL;
 	regmap_update_bits(codec->map, MODULE_EN, MODULE_EN_AUD, 0);
 	component->regmap = NULL;	/* it belongs to the PMIC driver */
 }
@@ -544,10 +789,36 @@ static struct snd_soc_dai_driver sc2723_dai = {
 	},
 };
 
+static int sc2723_parse_socket(struct device *dev, struct sc2723_codec *codec)
+{
+	int ret;
+
+	INIT_DELAYED_WORK(&codec->plug_work, sc2723_plug_work);
+	INIT_DELAYED_WORK(&codec->button_work, sc2723_button_work);
+	codec->plug_gpio = devm_gpiod_get_optional(dev, "headset-plug",
+						   GPIOD_IN);
+	if (IS_ERR_OR_NULL(codec->plug_gpio))
+		return PTR_ERR_OR_ZERO(codec->plug_gpio);
+	codec->button_gpio = devm_gpiod_get(dev, "headset-button", GPIOD_IN);
+	if (IS_ERR(codec->button_gpio))
+		return PTR_ERR(codec->button_gpio);
+	codec->mic_adc = devm_iio_channel_get(dev, "headset-mic");
+	if (IS_ERR(codec->mic_adc))
+		return PTR_ERR(codec->mic_adc);
+	ret = device_property_read_u32(dev, "sprd,headset-mic-min",
+				       &codec->mic_min);
+	if (ret)
+		return ret;
+	return device_property_read_u32_array(dev, "sprd,headset-button-max",
+					      codec->button_max,
+					      HEADSET_BUTTONS);
+}
+
 static int sc2723_codec_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
 	struct sc2723_codec *codec;
+	int ret;
 
 	codec = devm_kzalloc(dev, sizeof(*codec), GFP_KERNEL);
 	if (!codec)
@@ -555,10 +826,28 @@ static int sc2723_codec_probe(struct platform_device *pdev)
 	codec->map = dev_get_regmap(dev->parent, NULL);
 	if (!codec->map)
 		return -ENODEV;
+	ret = sc2723_parse_socket(dev, codec);
+	if (ret) {
+		if (ret != -EPROBE_DEFER)
+			dev_err(dev, "headset socket: %d\n", ret);
+		return ret;
+	}
 	platform_set_drvdata(pdev, codec);
 	return devm_snd_soc_register_component(dev, &sc2723_component,
 					       &sc2723_dai, 1);
 }
+
+static int __maybe_unused sc2723_codec_resume(struct device *dev)
+{
+	struct sc2723_codec *codec = dev_get_drvdata(dev);
+
+	/* the plug may have changed meanwhile */
+	if (codec->component && codec->plug_gpio)
+		mod_delayed_work(system_freezable_wq, &codec->plug_work, 0);
+	return 0;
+}
+
+static SIMPLE_DEV_PM_OPS(sc2723_codec_pm_ops, NULL, sc2723_codec_resume);
 
 static const struct of_device_id sc2723_codec_of_match[] = {
 	{ .compatible = "sprd,sc2723-codec" },
@@ -571,6 +860,7 @@ static struct platform_driver sc2723_codec_driver = {
 	.driver	= {
 		.name		= "sc2723-codec",
 		.of_match_table	= sc2723_codec_of_match,
+		.pm		= &sc2723_codec_pm_ops,
 	},
 };
 module_platform_driver(sc2723_codec_driver);

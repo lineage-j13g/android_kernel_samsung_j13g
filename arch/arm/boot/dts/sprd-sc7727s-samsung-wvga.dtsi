@@ -39,9 +39,6 @@
 			"AIL", "FM Radio",
 			"AIR", "FM Radio";
 
-		/* low while a plug is in the socket */
-		simple-audio-card,hp-det-gpio = <&d_gpio 237 GPIO_ACTIVE_LOW>;
-
 		simple-audio-card,cpu {
 			sound-dai = <&audio>;
 		};
@@ -191,6 +188,15 @@
 			regulator-max-microvolt = <3300000>;
 		};
 	};
+};
+
+&pmic_codec {
+	/* low with a plug in the socket, and while a button is pressed */
+	headset-plug-gpios = <&d_gpio 237 GPIO_ACTIVE_LOW>;
+	headset-button-gpios = <&d_gpio 239 GPIO_ACTIVE_LOW>;
+	/* converter readings: a microphone, and play, louder, quieter */
+	sprd,headset-mic-min = <1096>;
+	sprd,headset-button-max = <195 380 800>;
 };
 
 &dcam {

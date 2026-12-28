@@ -19,6 +19,7 @@
 #define   ADC_RUN		BIT(1)
 #define   ADC_12BIT		BIT(2)
 #define ADC_CH_CFG		0x04		/* channel in bits 0-4 */
+#define   ADC_BIG_SCALE		BIT(5)
 #define ADC_DATA		0x4c
 #define ADC_INT_EN		0x50
 #define ADC_INT_CLR		0x54
@@ -40,7 +41,7 @@ struct sc2723_adc {
 	u32 base;
 };
 
-static int sc2723_adc_convert(struct sc2723_adc *adc, int channel, int *val)
+static int sc2723_adc_convert(struct sc2723_adc *adc, u32 config, int *val)
 {
 	unsigned int raw = 0;
 	int ret, i;
@@ -50,7 +51,7 @@ static int sc2723_adc_convert(struct sc2723_adc *adc, int channel, int *val)
 	if (ret)
 		goto out;
 
-	ret = regmap_write(adc->map, adc->base + ADC_CH_CFG, channel);
+	ret = regmap_write(adc->map, adc->base + ADC_CH_CFG, config);
 	if (!ret)
 		ret = regmap_write(adc->map, adc->base + ADC_CTL, 0);
 	if (!ret)
@@ -88,7 +89,7 @@ static int sc2723_adc_read_raw(struct iio_dev *indio_dev,
 		return -EINVAL;
 
 	*val = 0;
-	ret = sc2723_adc_convert(iio_priv(indio_dev), chan->channel, val);
+	ret = sc2723_adc_convert(iio_priv(indio_dev), chan->address, val);
 	return ret ?: IIO_VAL_INT;
 }
 
@@ -96,17 +97,22 @@ static const struct iio_info sc2723_adc_info = {
 	.read_raw = sc2723_adc_read_raw,
 };
 
-#define SC2723_CHANNEL(_n) {					\
+#define SC2723_CHANNEL(_n, _config) {				\
 	.type			= IIO_VOLTAGE,			\
 	.indexed		= 1,				\
 	.channel		= _n,				\
+	.address		= _config,			\
 	.info_mask_separate	= BIT(IIO_CHAN_INFO_RAW),	\
 }
 
-/* 0 battery detection, 1 battery, 2 crystal, 3 board temperature */
+/*
+ * 0 battery detection, 1 battery, 2 crystal, 3 board temperature,
+ * 4 headset microphone, which the codec has to connect
+ */
 static const struct iio_chan_spec sc2723_adc_channels[] = {
-	SC2723_CHANNEL(0), SC2723_CHANNEL(1),
-	SC2723_CHANNEL(2), SC2723_CHANNEL(3),
+	SC2723_CHANNEL(0, 0), SC2723_CHANNEL(1, 1),
+	SC2723_CHANNEL(2, 2), SC2723_CHANNEL(3, 3),
+	SC2723_CHANNEL(4, 20 | ADC_BIG_SCALE),
 };
 
 static int sc2723_adc_probe(struct platform_device *pdev)
