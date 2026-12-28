@@ -95,7 +95,12 @@ struct lima_bo *lima_bo_create(struct lima_device *dev, u32 size,
 			goto err_out;
 		}
 	} else {
-		mapping_set_gfp_mask(bo->gem.filp->f_mapping, GFP_DMA32);
+		/*
+		 * GFP_DMA32 alone does not let the kernel free anything first,
+		 * which fails as soon as the page cache has filled the memory.
+		 */
+		mapping_set_gfp_mask(bo->gem.filp->f_mapping,
+				     GFP_USER | __GFP_DMA32);
 		bo->pages = drm_gem_get_pages(&bo->gem);
 		if (IS_ERR(bo->pages)) {
 			ret = ERR_CAST(bo->pages);
