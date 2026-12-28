@@ -17,6 +17,9 @@ struct lima_bo {
 	struct sg_table *sgt;
 	void *vaddr;
 
+	/* of a buffer that grows: what has memory so far; otherwise 0 */
+	size_t heap_size;
+
 	struct mutex lock;
 	struct list_head va;
 
@@ -37,6 +40,12 @@ to_lima_resv(struct drm_gem_object *obj)
 	return to_lima_bo(obj)->resv;
 }
 
+static inline size_t lima_bo_used(struct lima_bo *bo)
+{
+	return bo->heap_size ? bo->heap_size : bo->gem.size;
+}
+
+int lima_heap_alloc(struct lima_bo *bo, struct lima_vm *vm);
 struct lima_bo *lima_bo_create(struct lima_device *dev, u32 size,
 			       u32 flags, struct sg_table *sgt);
 void lima_bo_destroy(struct lima_bo *bo);

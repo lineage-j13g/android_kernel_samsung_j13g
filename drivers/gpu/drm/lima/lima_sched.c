@@ -4,6 +4,7 @@
 #include <linux/kthread.h>
 #include <linux/interrupt.h>
 #include <linux/slab.h>
+#include <linux/pm_runtime.h>
 
 #include "lima_device.h"
 #include "lima_drv.h"
@@ -149,12 +150,11 @@ void lima_sched_task_fini(struct lima_sched_task *task)
 }
 
 int lima_sched_context_init(struct lima_sched_pipe *pipe,
-			    struct lima_sched_context *context,
-			    atomic_t *guilty)
+			    struct lima_sched_context *context)
 {
 	struct drm_sched_rq *rq = pipe->base.sched_rq + DRM_SCHED_PRIORITY_NORMAL;
 
-	return drm_sched_entity_init(&context->base, &rq, 1, guilty);
+	return drm_sched_entity_init(&context->base, &rq, 1, NULL);
 }
 
 void lima_sched_context_fini(struct lima_sched_pipe *pipe,
@@ -181,14 +181,32 @@ static struct dma_fence *lima_sched_dependency(struct drm_sched_job *job,
 	return lima_deps_next(&task->deps);
 }
 
+static int lima_pm_busy(struct lima_device *ldev)
+{
+	int ret;
+
+	/* resume GPU if it has been suspended by runtime PM */
+	ret = pm_runtime_get_sync(ldev->dev);
+	if (ret < 0) {
+		pm_runtime_put_noidle(ldev->dev);
+		return ret;
+	}
+	return 0;
+}
+
+static void lima_pm_idle(struct lima_device *ldev)
+{
+	/* GPU can do auto runtime suspend */
+	pm_runtime_mark_last_busy(ldev->dev);
+	pm_runtime_put_autosuspend(ldev->dev);
+}
+
 static struct dma_fence *lima_sched_run_job(struct drm_sched_job *job)
 {
 	struct lima_sched_task *task = to_lima_task(job);
 	struct lima_sched_pipe *pipe = to_lima_pipe(job->sched);
 	struct lima_fence *fence;
-	struct dma_fence *ret;
-	struct lima_vm *vm = NULL, *last_vm = NULL;
-	int i;
+	int i, err;
 
 	/* after GPU reset */
 	if (job->s_fence->finished.error < 0)
@@ -197,12 +215,20 @@ static struct dma_fence *lima_sched_run_job(struct drm_sched_job *job)
 	fence = lima_fence_create(pipe);
 	if (!fence)
 		return NULL;
+
+	err = lima_pm_busy(pipe->ldev);
+	if (err) {
+		dev_err(pipe->ldev->dev, "no power for a job: %d\n", err);
+		dma_fence_set_error(&job->s_fence->finished, err);
+		dma_fence_put(&fence->base);
+		return NULL;
+	}
 	task->fence = &fence->base;
 
 	/* for caller usage of the fence, otherwise irq handler
 	 * may consume the fence before caller use it
 	 */
-	ret = dma_fence_get(task->fence);
+	dma_fence_get(task->fence);
 
 	pipe->current_task = task;
 
@@ -224,21 +250,15 @@ static struct dma_fence *lima_sched_run_job(struct drm_sched_job *job)
 	for (i = 0; i < pipe->num_l2_cache; i++)
 		lima_l2_cache_flush(pipe->l2_cache[i]);
 
-	if (task->vm != pipe->current_vm) {
-		vm = lima_vm_get(task->vm);
-		last_vm = pipe->current_vm;
-		pipe->current_vm = task->vm;
-	}
+	lima_vm_put(pipe->current_vm);
+	pipe->current_vm = lima_vm_get(task->vm);
 
 	if (pipe->bcast_mmu)
-		lima_mmu_switch_vm(pipe->bcast_mmu, vm);
+		lima_mmu_switch_vm(pipe->bcast_mmu, pipe->current_vm);
 	else {
 		for (i = 0; i < pipe->num_mmu; i++)
-			lima_mmu_switch_vm(pipe->mmu[i], vm);
+			lima_mmu_switch_vm(pipe->mmu[i], pipe->current_vm);
 	}
-
-	if (last_vm)
-		lima_vm_put(last_vm);
 
 	pipe->error = false;
 	pipe->task_run(pipe, task);
@@ -261,6 +281,7 @@ static void lima_sched_timedout_job(struct drm_sched_job *job)
 	/* no new job, and this one cannot finish while it is being removed */
 	kthread_park(pipe->base.thread);
 	disable_irq(irq);
+	cancel_work_sync(&pipe->recover_work);
 	if (pipe->current_task != task || dma_fence_is_signaled(task->fence)) {
 		enable_irq(irq);
 		kthread_unpark(pipe->base.thread);
@@ -279,11 +300,11 @@ static void lima_sched_timedout_job(struct drm_sched_job *job)
 			lima_mmu_page_fault_resume(pipe->mmu[i]);
 	}
 
-	if (pipe->current_vm)
-		lima_vm_put(pipe->current_vm);
+	lima_vm_put(pipe->current_vm);
 	pipe->current_vm = NULL;
 	pipe->current_task = NULL;
 	enable_irq(irq);
+	lima_pm_idle(pipe->ldev);
 
 	/* completes the bad job with an error */
 	drm_sched_job_recovery(&pipe->base);
@@ -314,13 +335,36 @@ static const struct drm_sched_backend_ops lima_sched_ops = {
 	.free_job = lima_sched_free_job,
 };
 
+/* the job at work needs more memory in its heap buffer */
+static void lima_sched_recover_work(struct work_struct *work)
+{
+	struct lima_sched_pipe *pipe =
+		container_of(work, struct lima_sched_pipe, recover_work);
+	struct lima_sched_task *task = pipe->current_task;
+	int i;
+
+	for (i = 0; i < pipe->num_l2_cache; i++)
+		lima_l2_cache_flush(pipe->l2_cache[i]);
+
+	if (pipe->bcast_mmu) {
+		lima_mmu_flush_tlb(pipe->bcast_mmu);
+	} else {
+		for (i = 0; i < pipe->num_mmu; i++)
+			lima_mmu_flush_tlb(pipe->mmu[i]);
+	}
+
+	if (pipe->task_recover(pipe))
+		mod_delayed_work(system_wq, &task->base.work_tdr, 0);
+}
+
 int lima_sched_pipe_init(struct lima_sched_pipe *pipe, const char *name)
 {
 	unsigned int timeout = lima_sched_timeout_ms > 0 ?
-			       lima_sched_timeout_ms : 500;
+			       lima_sched_timeout_ms : 2000;
 
 	pipe->fence_context = dma_fence_context_alloc(1);
 	spin_lock_init(&pipe->fence_lock);
+	INIT_WORK(&pipe->recover_work, lima_sched_recover_work);
 
 	return drm_sched_init(&pipe->base, &lima_sched_ops, 1, 0,
 			      msecs_to_jiffies(timeout), name);
@@ -337,11 +381,14 @@ void lima_sched_pipe_task_done(struct lima_sched_pipe *pipe)
 
 	if (!task)
 		return;
-	if (pipe->error) {
+	if (pipe->error && task->recoverable) {
+		schedule_work(&pipe->recover_work);
+	} else if (pipe->error) {
 		mod_delayed_work(system_wq, &task->base.work_tdr, 0);
 	} else {
 		pipe->current_task = NULL;
 		pipe->task_fini(pipe);
 		dma_fence_signal(task->fence);
+		lima_pm_idle(pipe->ldev);
 	}
 }

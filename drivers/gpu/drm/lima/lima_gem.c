@@ -96,6 +96,10 @@ static vm_fault_t lima_gem_fault(struct vm_fault *vmf)
 	pfn_t pfn;
 	pgoff_t pgoff;
 
+	/* grows in the GPU's own time and is not for the CPU */
+	if (bo->heap_size)
+		return VM_FAULT_SIGBUS;
+
 	/* We don't use vmf->pgoff since that has the fake offset: */
 	pgoff = (vmf->address - vma->vm_start) >> PAGE_SHIFT;
 	pfn = __pfn_to_pfn_t(page_to_pfn(bo->pages[pgoff]), PFN_DEV);

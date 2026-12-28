@@ -133,7 +133,7 @@ int lima_vm_bo_add(struct lima_vm *vm, struct lima_bo *bo, bool create)
 		goto err_out1;
 
 	err = lima_vm_map_page_table(vm, bo->pages_dma_addr, bo_va->node.start,
-				     bo_va->node.start + bo_va->node.size - 1);
+				     bo_va->node.start + lima_bo_used(bo) - 1);
 	if (err)
 		goto err_out2;
 
@@ -169,7 +169,7 @@ void lima_vm_bo_del(struct lima_vm *vm, struct lima_bo *bo)
 	mutex_lock(&vm->lock);
 
 	lima_vm_unmap_page_table(vm, bo_va->node.start,
-				 bo_va->node.start + bo_va->node.size - 1);
+				 bo_va->node.start + lima_bo_used(bo) - 1);
 
 	drm_mm_remove_node(&bo_va->node);
 
@@ -279,4 +279,25 @@ void lima_vm_print(struct lima_vm *vm)
 			}
 		}
 	}
+}
+
+/* maps the part of a heap buffer that has just been added */
+int lima_vm_map_bo(struct lima_vm *vm, struct lima_bo *bo, u32 start, u32 end)
+{
+	struct lima_bo_va *bo_va;
+	int err = -ENOENT;
+
+	mutex_lock(&bo->lock);
+	bo_va = lima_vm_bo_find(vm, bo);
+	if (bo_va) {
+		mutex_lock(&vm->lock);
+		err = lima_vm_map_page_table(vm,
+					     bo->pages_dma_addr +
+					     (start >> PAGE_SHIFT),
+					     bo_va->node.start + start,
+					     bo_va->node.start + end - 1);
+		mutex_unlock(&vm->lock);
+	}
+	mutex_unlock(&bo->lock);
+	return err;
 }

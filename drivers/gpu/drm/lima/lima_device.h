@@ -60,6 +60,8 @@ struct lima_ip {
 		bool async_reset;
 		/* l2 cache */
 		spinlock_t lock;
+		/* pmu/bcast */
+		u32 mask;
 	} data;
 };
 
@@ -106,6 +108,9 @@ int lima_device_init(struct lima_device *ldev);
 void lima_device_fini(struct lima_device *ldev);
 
 const char *lima_ip_name(struct lima_ip *ip);
+
+int lima_device_suspend(struct device *dev);
+int lima_device_resume(struct device *dev);
 
 typedef int (*lima_poll_func_t)(struct lima_ip *);
 

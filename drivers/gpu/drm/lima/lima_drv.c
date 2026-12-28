@@ -2,9 +2,11 @@
 /* Copyright 2017-2019 Qiang Yu <yuq825@gmail.com> */
 
 #include <linux/module.h>
+#include <linux/kthread.h>
 #include <linux/of_platform.h>
 #include <linux/uaccess.h>
 #include <linux/slab.h>
+#include <linux/pm_runtime.h>
 #include <drm/drm_ioctl.h>
 #include <drm/drm_drv.h>
 #include <drm/drm_prime.h>
@@ -16,9 +18,13 @@
 #include "lima_vm.h"
 
 int lima_sched_timeout_ms;
+uint lima_heap_init_nr_pages = 8;
 
 MODULE_PARM_DESC(sched_timeout_ms, "task run timeout in ms");
 module_param_named(sched_timeout_ms, lima_sched_timeout_ms, int, 0444);
+
+MODULE_PARM_DESC(heap_init_nr_pages, "heap buffer init number of pages");
+module_param_named(heap_init_nr_pages, lima_heap_init_nr_pages, uint, 0444);
 
 static int lima_ioctl_get_param(struct drm_device *dev, void *data, struct drm_file *file)
 {
@@ -69,7 +75,7 @@ static int lima_ioctl_gem_create(struct drm_device *dev, void *data, struct drm_
 	if (args->pad)
 		return -EINVAL;
 
-	if (args->flags)
+	if (args->flags & ~(LIMA_BO_FLAG_HEAP))
 		return -EINVAL;
 
 	if (args->size == 0)
@@ -251,6 +257,11 @@ static const struct file_operations lima_drm_driver_fops = {
 	.mmap               = lima_gem_mmap,
 };
 
+/*
+ * Changelog:
+ *
+ * - 1.1.0 - add heap buffer support
+ */
 static struct drm_driver lima_drm_driver = {
 	.driver_features    = DRIVER_RENDER | DRIVER_GEM | DRIVER_PRIME |
 			      DRIVER_SYNCOBJ,
@@ -265,9 +276,9 @@ static struct drm_driver lima_drm_driver = {
 	.gem_vm_ops         = &lima_gem_vm_ops,
 	.name               = "lima",
 	.desc               = "lima DRM",
-	.date               = "20190217",
+	.date               = "20191231",
 	.major              = 1,
-	.minor              = 0,
+	.minor              = 1,
 	.patchlevel         = 0,
 
 	.prime_fd_to_handle = drm_gem_prime_fd_to_handle,
@@ -316,6 +327,12 @@ static int lima_pdev_probe(struct platform_device *pdev)
 	if (err)
 		goto err_out1;
 
+	pm_runtime_set_active(ldev->dev);
+	pm_runtime_mark_last_busy(ldev->dev);
+	pm_runtime_set_autosuspend_delay(ldev->dev, 200);
+	pm_runtime_use_autosuspend(ldev->dev);
+	pm_runtime_enable(ldev->dev);
+
 	/*
 	 * Register the DRM device with the core and the connectors with
 	 * sysfs.
@@ -327,6 +344,8 @@ static int lima_pdev_probe(struct platform_device *pdev)
 	return 0;
 
 err_out2:
+	pm_runtime_set_autosuspend_delay(ldev->dev, -1);
+	pm_runtime_disable(ldev->dev);
 	lima_device_fini(ldev);
 err_out1:
 	drm_dev_put(ddev);
@@ -341,6 +360,11 @@ static int lima_pdev_remove(struct platform_device *pdev)
 	struct drm_device *ddev = ldev->ddev;
 
 	drm_dev_unregister(ddev);
+
+	/* stop autosuspend to make sure device is in active state */
+	pm_runtime_set_autosuspend_delay(ldev->dev, -1);
+	pm_runtime_disable(ldev->dev);
+
 	lima_device_fini(ldev);
 	drm_dev_put(ddev);
 	lima_sched_slab_fini();
@@ -354,11 +378,57 @@ static const struct of_device_id dt_match[] = {
 };
 MODULE_DEVICE_TABLE(of, dt_match);
 
+/*
+ * No program is running any more, but jobs may be left in the queues.  The one
+ * at work finishes, the others wait until the system is back.
+ */
+static int __maybe_unused lima_sleep(struct device *dev)
+{
+	struct lima_device *ldev = dev_get_drvdata(dev);
+	unsigned long timeout = jiffies + 5 * HZ;
+	int i, err = -EBUSY;
+
+	for (i = 0; i < lima_pipe_num; i++)
+		kthread_park(ldev->pipe[i].base.thread);
+	for (i = 0; i < lima_pipe_num; i++) {
+		while (atomic_read(&ldev->pipe[i].base.hw_rq_count)) {
+			if (time_after(jiffies, timeout))
+				goto err_out;
+			usleep_range(1000, 2000);
+		}
+	}
+
+	err = pm_runtime_force_suspend(dev);
+	if (!err)
+		return 0;
+
+err_out:
+	for (i = 0; i < lima_pipe_num; i++)
+		kthread_unpark(ldev->pipe[i].base.thread);
+	return err;
+}
+
+static int __maybe_unused lima_wake(struct device *dev)
+{
+	struct lima_device *ldev = dev_get_drvdata(dev);
+	int i, err = pm_runtime_force_resume(dev);
+
+	for (i = 0; i < lima_pipe_num; i++)
+		kthread_unpark(ldev->pipe[i].base.thread);
+	return err;
+}
+
+static const struct dev_pm_ops lima_pm_ops = {
+	SET_SYSTEM_SLEEP_PM_OPS(lima_sleep, lima_wake)
+	SET_RUNTIME_PM_OPS(lima_device_suspend, lima_device_resume, NULL)
+};
+
 static struct platform_driver lima_platform_driver = {
 	.probe      = lima_pdev_probe,
 	.remove     = lima_pdev_remove,
 	.driver     = {
 		.name   = "lima",
+		.pm     = &lima_pm_ops,
 		.of_match_table = dt_match,
 	},
 };
