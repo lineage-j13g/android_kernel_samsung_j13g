@@ -49,7 +49,11 @@
 #include "multiuser.h"
 
 /* the file system name */
-#define SDCARDFS_NAME "sdcardfs"
+/* Android 9 mounts "sdcardfs" once and gives each view of it its own rights,
+ * which takes hooks that android-4.19 has no more.  Under this name it mounts
+ * each view by itself, with the same options.
+ */
+#define SDCARDFS_NAME	"esdfs"
 
 /* sdcardfs root inode number */
 #define SDCARDFS_ROOT_INO     1
@@ -151,8 +155,10 @@ extern struct inode *sdcardfs_iget(struct super_block *sb,
 				 struct inode *lower_inode, userid_t id);
 extern int sdcardfs_interpose(struct dentry *dentry, struct super_block *sb,
 			    struct path *lower_path, userid_t id);
-extern int sdcardfs_on_fscrypt_key_removed(struct notifier_block *nb,
-					   unsigned long action, void *data);
+
+/* android-4.19 has this in fs/internal.h */
+extern int vfs_path_lookup(struct dentry *, struct vfsmount *,
+			   const char *, unsigned int, struct path *);
 
 /* file private data */
 struct sdcardfs_file_info {
@@ -210,8 +216,6 @@ struct sdcardfs_vfsmount_options {
 	mode_t mask;
 };
 
-extern int parse_options_remount(struct super_block *sb, char *options, int silent,
-		struct sdcardfs_vfsmount_options *vfsopts);
 
 /* sdcardfs super-block data in memory */
 struct sdcardfs_sb_info {
@@ -221,12 +225,12 @@ struct sdcardfs_sb_info {
 	 * to sdcardfs_mount_options (Android 4.4 support)
 	 */
 	struct sdcardfs_mount_options options;
+	struct sdcardfs_vfsmount_options vfsopts;
 	spinlock_t lock;	/* protects obbpath */
 	char *obbpath_s;
 	struct path obbpath;
 	void *pkgl_id;
 	struct list_head list;
-	struct notifier_block fscrypt_nb;
 };
 
 /*
@@ -405,12 +409,11 @@ static inline void set_top(struct sdcardfs_inode_info *info,
 	spin_unlock(&info->top_lock);
 }
 
-static inline int get_gid(struct vfsmount *mnt,
-		struct super_block *sb,
+static inline int get_gid(struct super_block *sb,
 		struct sdcardfs_inode_data *data)
 {
-	struct sdcardfs_vfsmount_options *vfsopts = mnt->data;
 	struct sdcardfs_sb_info *sbi = SDCARDFS_SB(sb);
+	struct sdcardfs_vfsmount_options *vfsopts = &sbi->vfsopts;
 
 	if (vfsopts->gid == AID_SDCARD_RW && !sbi->options.default_normal)
 		/* As an optimization, certain trusted system components only run
@@ -424,13 +427,13 @@ static inline int get_gid(struct vfsmount *mnt,
 		return multiuser_get_uid(data->userid, vfsopts->gid);
 }
 
-static inline int get_mode(struct vfsmount *mnt,
-		struct sdcardfs_inode_info *info,
+static inline int get_mode(struct sdcardfs_inode_info *info,
 		struct sdcardfs_inode_data *data)
 {
 	int owner_mode;
 	int filtered_mode;
-	struct sdcardfs_vfsmount_options *opts = mnt->data;
+	struct sdcardfs_vfsmount_options *opts =
+		&SDCARDFS_SB(info->vfs_inode.i_sb)->vfsopts;
 	int visible_mode = 0775 & ~opts->mask;
 
 
@@ -550,7 +553,7 @@ static inline int prepare_dir(const char *path_s, uid_t uid, gid_t gid, mode_t m
 		goto out_unlock;
 	}
 
-	err = vfs_mkdir2(parent.mnt, d_inode(parent.dentry), dent, mode);
+	err = vfs_mkdir(d_inode(parent.dentry), dent, mode);
 	if (err) {
 		if (err == -EEXIST)
 			err = 0;
@@ -561,7 +564,7 @@ static inline int prepare_dir(const char *path_s, uid_t uid, gid_t gid, mode_t m
 	attrs.ia_gid = make_kgid(&init_user_ns, gid);
 	attrs.ia_valid = ATTR_UID | ATTR_GID;
 	inode_lock(d_inode(dent));
-	notify_change2(parent.mnt, dent, &attrs, NULL);
+	notify_change(dent, &attrs, NULL);
 	inode_unlock(d_inode(dent));
 
 out_dput:

@@ -126,4 +126,6 @@ source "drivers/staging/erofs/Kconfig"
 
 source "drivers/staging/exfat/Kconfig"
 
+source "drivers/staging/sdcardfs/Kconfig"
+
 endif # STAGING

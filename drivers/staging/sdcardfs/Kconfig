@@ -1,9 +1,10 @@
 config SDCARD_FS
-	tristate "sdcard file system"
-	depends on CONFIGFS_FS
-	default n
+	bool "Android's file system for shared storage"
+	depends on CONFIGFS_FS=y
 	help
-	  Sdcardfs is based on Wrapfs file system.
+	  Android up to 10 shows the internal storage and SD cards to apps
+	  through this.  It is based on Wrapfs.  Android's sdcard program
+	  finds it as "esdfs"; set ro.sys.sdcardfs=false there.
 
 config SDCARD_FS_FADV_NOACTIVE
 	bool "sdcardfs fadvise noactive support"
