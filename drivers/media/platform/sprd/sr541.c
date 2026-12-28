@@ -13,6 +13,9 @@
  * The first "mode", with neither width nor height, is the general set-up.
  *
  * Power-up order and delays: sprd_sensor/power of the vendor 3.10 kernel.
+ *
+ * SR541 moves its lens by itself, too: it gets told where to look and says
+ * when it is done.
  */
 #include <linux/clk.h>
 #include <linux/delay.h>
@@ -30,6 +33,8 @@
 #include <media/v4l2-device.h>
 #include <media/v4l2-subdev.h>
 
+#include <soc/sprd/sprd-camera.h>
+
 #define SR_MCLK			24000000
 #define SR_MAX_MODES		16
 
@@ -38,10 +43,35 @@ struct sr_supply {
 	unsigned int delay_ms;
 };
 
+/* SR541: a register is the page and an address on it */
+#define SR541_PAGE		0xffff
+#define SR541_PAGE_ISP		0x0020
+#define   ISP_FOCUS_QUIT	0x001c
+#define   ISP_GAIN		0x02ec		/* high byte */
+#define   ISP_FOCUS_RANGE1	0x05b0
+#define   ISP_FOCUS_STATUS	0x05d4		/* high byte */
+#define     FOCUS_DONE		BIT(0)
+#define     FOCUS_SHARP		BIT(1)
+#define   ISP_LENS_FAR		0x062a
+#define   ISP_LENS_NEAR		0x062c
+#define   ISP_WINDOW_X0		0x07c4
+#define   ISP_WINDOW_X1		0x07c6
+#define   ISP_WINDOW_Y0		0x07c8
+#define   ISP_WINDOW_Y1		0x07ca
+#define   ISP_DARK_GAIN		0x1272		/* low byte */
+#define   ISP_FOCUS_RANGE2	0x2c0a
+#define SR541_PAGE_FOCUS	0x0040
+#define   FOCUS_PARAM		0x3824
+#define   FOCUS_COMMAND		0x3826
+#define     COMMAND_START	0xaf10
+#define   FOCUS_HW_STATUS	0x484c
+#define     FOCUS_HW_BUSY	BIT(15)
+
 struct sr_chip {
 	const char *name;
 	const char *firmware;
 	bool wide;			/* 16-bit registers and values */
+	bool focus;			/* the lens can be moved */
 	unsigned int lanes;
 	u16 delay_reg;			/* not a register but a pause */
 	unsigned int delay_unit;	/* in ms */
@@ -63,6 +93,7 @@ struct sr_sensor {
 	struct v4l2_subdev sd;
 	struct v4l2_ctrl_handler ctrls;
 	struct v4l2_ctrl *pixel_rate;
+	struct v4l2_ctrl *range, *window;
 	struct i2c_client *client;
 	const struct sr_chip *chip;
 	const struct firmware *fw;
@@ -71,8 +102,10 @@ struct sr_sensor {
 	struct regulator_bulk_data supplies[4];
 	struct gpio_desc *core, *standby, *reset;
 	struct clk *mclk;
-	struct mutex lock;		/* power, mode, streaming */
+	struct mutex lock;		/* all of it, and the controls */
 	bool powered;
+	int range_set;			/* what the lens is prepared for */
+	u32 focus;			/* V4L2_AUTO_FOCUS_STATUS_... */
 };
 
 static const struct sr_supply sr541_supplies[] = {
@@ -91,6 +124,7 @@ static const struct sr_chip sr541 = {
 	.name		= "sr541",
 	.firmware	= "sr541.fw",
 	.wide		= true,
+	.focus		= true,
 	.lanes		= 2,
 	.delay_reg	= 0xdddd,
 	.delay_unit	= 1,
@@ -137,6 +171,32 @@ static int sr_write(struct sr_sensor *sr, u16 reg, u16 value)
 	return ret < 0 ? ret : -EIO;
 }
 
+/* SR541 only */
+static int sr_read(struct sr_sensor *sr, u16 reg, u16 *value)
+{
+	__be16 addr = cpu_to_be16(reg), data;
+	struct i2c_msg msgs[] = {
+		{
+			.addr = sr->client->addr, .len = sizeof(addr),
+			.buf = (u8 *)&addr,
+		}, {
+			.addr = sr->client->addr, .len = sizeof(data),
+			.buf = (u8 *)&data, .flags = I2C_M_RD,
+		},
+	};
+	int ret, tries = 3;
+
+	do {
+		ret = i2c_transfer(sr->client->adapter, msgs, 2);
+	} while (ret != 2 && --tries);
+	if (ret == 2) {
+		*value = be16_to_cpu(data);
+		return 0;
+	}
+	dev_err(&sr->client->dev, "reading %#x: error %d\n", reg, ret);
+	return ret < 0 ? ret : -EIO;
+}
+
 static int sr_write_mode(struct sr_sensor *sr, const struct sr_mode *mode)
 {
 	const struct sr_chip *chip = sr->chip;
@@ -180,6 +240,8 @@ static void sr_power_off(struct sr_sensor *sr)
 		regulator_disable(sr->supplies[i].consumer);
 	}
 	sr->powered = false;
+	sr->range_set = -1;
+	sr->focus = V4L2_AUTO_FOCUS_STATUS_IDLE;
 }
 
 static int sr_power_on(struct sr_sensor *sr)
@@ -257,6 +319,205 @@ static int sr_write_few(struct sr_sensor *sr, const u16 (*regs)[2],
 	for (; !ret && n; n--, regs++)
 		ret = sr_write(sr, (*regs)[0], (*regs)[1]);
 	return ret;
+}
+
+/* the lens goes to one end, and what will be looked through is chosen */
+static int sr_focus_range(struct sr_sensor *sr, int range)
+{
+	bool macro = range == V4L2_AUTO_FOCUS_RANGE_MACRO;
+	u16 lens;
+	int ret;
+
+	if (sr->range_set == range)
+		return 0;
+	ret = sr_write(sr, SR541_PAGE, SR541_PAGE_ISP) ?:
+	      sr_read(sr, macro ? ISP_LENS_NEAR : ISP_LENS_FAR, &lens);
+	if (!ret) {
+		const u16 regs[][2] = {
+			{ SR541_PAGE, SR541_PAGE_FOCUS },
+			{ FOCUS_PARAM, 0x1400 },
+			{ FOCUS_COMMAND, 0x0100 },
+			{ FOCUS_PARAM, (lens & 0xf000) | 0x0a00 |
+				       ((lens << 4) & 0xf0) | lens >> 12 },
+			{ FOCUS_COMMAND, 0x0200 },
+			{ SR541_PAGE, SR541_PAGE_ISP },
+			{ ISP_FOCUS_RANGE1, macro ? 0x8616 : 0x9e16 },
+			{ ISP_FOCUS_RANGE2, macro ? 0x0008 : 0x0408 },
+		};
+
+		ret = sr_write_few(sr, regs, ARRAY_SIZE(regs));
+	}
+	sr->range_set = ret ? -1 : range;
+	return ret;
+}
+
+static int sr_focus_start(struct sr_sensor *sr)
+{
+	bool macro = sr->range->cur.val == V4L2_AUTO_FOCUS_RANGE_MACRO;
+	const u16 *w = sr->window->p_cur.p_u16;
+	u16 value, param = macro ? 0x0400 : 0x0200;
+	int ret;
+
+	ret = sr_focus_range(sr, sr->range->cur.val) ?:
+	      sr_write(sr, SR541_PAGE, SR541_PAGE_ISP) ?:
+	      sr_write(sr, ISP_FOCUS_STATUS, 0x0080) ?:
+	      sr_write(sr, SR541_PAGE, SR541_PAGE_FOCUS) ?:
+	      sr_read(sr, FOCUS_HW_STATUS, &value);
+	if (ret)
+		return ret;
+	if (value & FOCUS_HW_BUSY)
+		return -EBUSY;	/* the lens is still on its way */
+
+	if (w[2] && w[3]) {
+		/* these are read by the sensor's own processor, low byte first */
+		const u16 regs[][2] = {
+			{ SR541_PAGE, SR541_PAGE_ISP },
+			{ ISP_WINDOW_X0, swab16(w[0]) },
+			{ ISP_WINDOW_X1, swab16(w[0] + w[2] - 1) },
+			{ ISP_WINDOW_Y0, swab16(w[1]) },
+			{ ISP_WINDOW_Y1, swab16(w[1] + w[3] - 1) },
+			{ SR541_PAGE, SR541_PAGE_FOCUS },
+		};
+
+		param = 0x0600;
+		ret = sr_write_few(sr, regs, ARRAY_SIZE(regs));
+	}
+	ret = ret ?: sr_write(sr, FOCUS_PARAM, param) ?:
+		     sr_write(sr, FOCUS_COMMAND, COMMAND_START);
+	if (!ret)
+		sr->focus = V4L2_AUTO_FOCUS_STATUS_BUSY;
+	return ret;
+}
+
+static int sr_focus_stop(struct sr_sensor *sr)
+{
+	if (sr->focus != V4L2_AUTO_FOCUS_STATUS_BUSY)
+		return 0;
+	sr->focus = V4L2_AUTO_FOCUS_STATUS_IDLE;
+	return sr_write(sr, SR541_PAGE, SR541_PAGE_ISP) ?:
+	       sr_write(sr, ISP_FOCUS_QUIT, 0x1000);
+}
+
+static int sr_focus_update(struct sr_sensor *sr)
+{
+	u16 value;
+	int ret;
+
+	if (sr->focus != V4L2_AUTO_FOCUS_STATUS_BUSY)
+		return 0;
+	ret = sr_write(sr, SR541_PAGE, SR541_PAGE_ISP) ?:
+	      sr_read(sr, ISP_FOCUS_STATUS, &value);
+	if (ret)
+		return ret;
+	value >>= 8;
+	if (value & FOCUS_DONE)
+		sr->focus = value & FOCUS_SHARP ?
+			    V4L2_AUTO_FOCUS_STATUS_REACHED :
+			    V4L2_AUTO_FOCUS_STATUS_FAILED;
+	return 0;
+}
+
+static int sr_low_light(struct sr_sensor *sr, s32 *dark)
+{
+	u16 gain, limit;
+	int ret;
+
+	ret = sr_write(sr, SR541_PAGE, SR541_PAGE_ISP) ?:
+	      sr_read(sr, ISP_GAIN, &gain) ?:
+	      sr_read(sr, ISP_DARK_GAIN, &limit);
+	if (!ret)
+		*dark = gain >> 8 > (limit & 0xff);
+	return ret;
+}
+
+/* sr->lock is held: it is the controls' lock, too */
+static int sr_get_ctrl(struct v4l2_ctrl *ctrl)
+{
+	struct sr_sensor *sr = container_of(ctrl->handler, struct sr_sensor,
+					    ctrls);
+	int ret;
+
+	switch (ctrl->id) {
+	case V4L2_CID_AUTO_FOCUS_STATUS:
+		ret = sr->powered ? sr_focus_update(sr) : 0;
+		ctrl->val = sr->focus;
+		return ret;
+	case SPRD_CID_LOW_LIGHT:
+		return sr->powered ? sr_low_light(sr, &ctrl->val) : 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+static int sr_set_ctrl(struct v4l2_ctrl *ctrl)
+{
+	struct sr_sensor *sr = container_of(ctrl->handler, struct sr_sensor,
+					    ctrls);
+	const u16 *w = ctrl->p_new.p_u16;
+
+	switch (ctrl->id) {
+	case V4L2_CID_AUTO_FOCUS_START:
+		return sr->powered ? sr_focus_start(sr) : -EIO;
+	case V4L2_CID_AUTO_FOCUS_STOP:
+		return sr->powered ? sr_focus_stop(sr) : 0;
+	case V4L2_CID_AUTO_FOCUS_RANGE:
+		return 0;		/* for the next start */
+	case SPRD_CID_FOCUS_WINDOW:
+		return w[0] + w[2] > 2592 || w[1] + w[3] > 1944 ? -ERANGE : 0;
+	default:
+		return -EINVAL;
+	}
+}
+
+static const struct v4l2_ctrl_ops sr_ctrl_ops = {
+	.g_volatile_ctrl	= sr_get_ctrl,
+	.s_ctrl			= sr_set_ctrl,
+};
+
+static const struct v4l2_ctrl_config sr_window_ctrl = {
+	.ops	= &sr_ctrl_ops,
+	.id	= SPRD_CID_FOCUS_WINDOW,
+	.name	= "Focus Window",
+	.type	= V4L2_CTRL_TYPE_U16,
+	.max	= 2592,
+	.step	= 1,
+	.dims	= { 4 },
+};
+
+static const struct v4l2_ctrl_config sr_low_light_ctrl = {
+	.ops	= &sr_ctrl_ops,
+	.id	= SPRD_CID_LOW_LIGHT,
+	.name	= "Low Light",
+	.type	= V4L2_CTRL_TYPE_BOOLEAN,
+	.max	= 1,
+	.step	= 1,
+	.flags	= V4L2_CTRL_FLAG_READ_ONLY | V4L2_CTRL_FLAG_VOLATILE,
+};
+
+static void sr_add_focus_ctrls(struct sr_sensor *sr)
+{
+	struct v4l2_ctrl_handler *hdl = &sr->ctrls;
+	struct v4l2_ctrl *status;
+
+	v4l2_ctrl_new_std(hdl, &sr_ctrl_ops, V4L2_CID_AUTO_FOCUS_START,
+			  0, 0, 0, 0);
+	v4l2_ctrl_new_std(hdl, &sr_ctrl_ops, V4L2_CID_AUTO_FOCUS_STOP,
+			  0, 0, 0, 0);
+	status = v4l2_ctrl_new_std(hdl, &sr_ctrl_ops,
+				   V4L2_CID_AUTO_FOCUS_STATUS, 0,
+				   V4L2_AUTO_FOCUS_STATUS_BUSY |
+				   V4L2_AUTO_FOCUS_STATUS_REACHED |
+				   V4L2_AUTO_FOCUS_STATUS_FAILED, 0, 0);
+	if (status)
+		status->flags |= V4L2_CTRL_FLAG_VOLATILE;
+	/* normal and macro */
+	sr->range = v4l2_ctrl_new_std_menu(hdl, &sr_ctrl_ops,
+					   V4L2_CID_AUTO_FOCUS_RANGE,
+					   V4L2_AUTO_FOCUS_RANGE_MACRO,
+					   BIT(V4L2_AUTO_FOCUS_RANGE_AUTO),
+					   V4L2_AUTO_FOCUS_RANGE_NORMAL);
+	sr->window = v4l2_ctrl_new_custom(hdl, &sr_window_ctrl, NULL);
+	v4l2_ctrl_new_custom(hdl, &sr_low_light_ctrl, NULL);
 }
 
 static int sr_s_stream(struct v4l2_subdev *sd, int on)
@@ -349,7 +610,7 @@ static int sr_set_fmt(struct v4l2_subdev *sd,
 	mutex_lock(&sr->lock);
 	if (format->which == V4L2_SUBDEV_FORMAT_ACTIVE) {
 		sr->mode = best;
-		ret = v4l2_ctrl_s_ctrl_int64(sr->pixel_rate, sr_rate(sr, best));
+		ret = __v4l2_ctrl_s_ctrl_int64(sr->pixel_rate, sr_rate(sr, best));
 	}
 	sr_fill_fmt(sr, best, &format->format);
 	mutex_unlock(&sr->lock);
@@ -428,6 +689,7 @@ static int sr_probe(struct i2c_client *client, const struct i2c_device_id *id)
 	if (!sr->chip)
 		return -EINVAL;
 	mutex_init(&sr->lock);
+	sr->range_set = -1;
 
 	/* off, and held in standby and reset */
 	sr->core = devm_gpiod_get_optional(dev, "core", GPIOD_OUT_LOW);
@@ -459,10 +721,13 @@ static int sr_probe(struct i2c_client *client, const struct i2c_device_id *id)
 
 	v4l2_i2c_subdev_init(&sr->sd, client, &sr_ops);
 	snprintf(sr->sd.name, sizeof(sr->sd.name), "%s", sr->chip->name);
-	v4l2_ctrl_handler_init(&sr->ctrls, 1);
+	v4l2_ctrl_handler_init(&sr->ctrls, 8);
+	sr->ctrls.lock = &sr->lock;
 	sr->pixel_rate = v4l2_ctrl_new_std(&sr->ctrls, NULL,
 					   V4L2_CID_PIXEL_RATE, 1, INT_MAX, 1,
 					   sr_rate(sr, sr->mode));
+	if (sr->chip->focus)
+		sr_add_focus_ctrls(sr);
 	sr->sd.ctrl_handler = &sr->ctrls;
 	ret = sr->ctrls.error;
 	if (!ret)

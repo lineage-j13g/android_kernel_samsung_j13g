@@ -151,6 +151,8 @@ struct dcam {
 	unsigned int input;
 	struct v4l2_pix_format fmt;
 	bool on;			/* power domain in use */
+	struct v4l2_subdev *awake;	/* the sensor that has power */
+	struct v4l2_ctrl_handler ctrls;	/* those of the sensors */
 
 	spinlock_t irq_lock;		/* all below */
 	struct list_head buffers;
@@ -582,6 +584,37 @@ static int dcam_power(struct dcam *cam, bool on)
 	return 0;
 }
 
+static void dcam_sensor_off(struct dcam *cam)
+{
+	if (!cam->awake)
+		return;
+	v4l2_subdev_call(cam->awake, core, s_power, 0);
+	cam->awake = NULL;
+	dcam_power(cam, false);
+}
+
+/*
+ * A sensor keeps its power, and with it exposure and focus, from one size to
+ * the next: large pictures rely on what a small mode has found out before.
+ */
+static int dcam_sensor_on(struct dcam *cam, struct v4l2_subdev *sd)
+{
+	int ret;
+
+	if (cam->awake == sd)
+		return 0;
+	dcam_sensor_off(cam);
+	ret = dcam_power(cam, true);
+	if (ret)
+		return ret;
+	ret = v4l2_subdev_call(sd, core, s_power, 1);
+	if (ret)
+		dcam_power(cam, false);
+	else
+		cam->awake = sd;
+	return ret;
+}
+
 static int dcam_start_streaming(struct vb2_queue *q, unsigned int count)
 {
 	struct dcam *cam = vb2_get_drv_priv(q);
@@ -589,12 +622,9 @@ static int dcam_start_streaming(struct vb2_queue *q, unsigned int count)
 	unsigned long flags;
 	int ret;
 
-	ret = dcam_power(cam, true);
+	ret = dcam_sensor_on(cam, in->sd);
 	if (ret)
 		goto buffers;
-	ret = v4l2_subdev_call(in->sd, core, s_power, 1);
-	if (ret)
-		goto off;
 	ret = dcam_csi_start(cam, in);
 	if (ret)
 		goto csi;
@@ -615,9 +645,7 @@ static int dcam_start_streaming(struct vb2_queue *q, unsigned int count)
 	return 0;
 csi:
 	dcam_csi_stop(cam, in);
-	v4l2_subdev_call(in->sd, core, s_power, 0);
-off:
-	dcam_power(cam, false);
+	dcam_sensor_off(cam);
 buffers:
 	dcam_return_buffers(cam, VB2_BUF_STATE_QUEUED);
 	return ret;
@@ -627,14 +655,17 @@ static void dcam_stop_streaming(struct vb2_queue *q)
 {
 	struct dcam *cam = vb2_get_drv_priv(q);
 	struct dcam_input *in = &cam->inputs[cam->input];
+	bool failed;
+	int ret;
 
 	disable_irq(cam->irq);
+	failed = !cam->running;
 	cam->running = false;
 	dcam_hw_stop(cam);
-	v4l2_subdev_call(in->sd, video, s_stream, 0);
+	ret = v4l2_subdev_call(in->sd, video, s_stream, 0);
 	dcam_csi_stop(cam, in);
-	v4l2_subdev_call(in->sd, core, s_power, 0);
-	dcam_power(cam, false);
+	if (ret || failed)
+		dcam_sensor_off(cam);
 	dcam_return_buffers(cam, VB2_BUF_STATE_ERROR);
 }
 
@@ -781,6 +812,8 @@ static int dcam_select_input(struct dcam *cam, unsigned int input)
 	ret = dcam_set_sensor_fmt(cam, input, &fmt, V4L2_SUBDEV_FORMAT_ACTIVE);
 	if (ret)
 		return ret;
+	if (cam->awake != cam->inputs[input].sd)
+		dcam_sensor_off(cam);
 	cam->input = input;
 	cam->fmt = fmt;
 	return 0;
@@ -843,10 +876,24 @@ static const struct v4l2_ioctl_ops dcam_ioctl_ops = {
 	.vidioc_log_status		= dcam_log_status,
 };
 
+static int dcam_release(struct file *file)
+{
+	struct dcam *cam = video_drvdata(file);
+	bool last;
+
+	mutex_lock(&cam->lock);
+	last = v4l2_fh_is_singular_file(file);
+	_vb2_fop_release(file, NULL);
+	if (last)
+		dcam_sensor_off(cam);
+	mutex_unlock(&cam->lock);
+	return 0;
+}
+
 static const struct v4l2_file_operations dcam_fops = {
 	.owner		= THIS_MODULE,
 	.open		= v4l2_fh_open,
-	.release	= vb2_fop_release,
+	.release	= dcam_release,
 	.unlocked_ioctl	= video_ioctl2,
 	.mmap		= vb2_fop_mmap,
 	.poll		= vb2_fop_poll,
@@ -1021,9 +1068,15 @@ static int dcam_probe(struct platform_device *pdev)
 	if (ret)
 		goto inputs;
 
+	/* every sensor's controls end up here, and with the video device */
+	v4l2_ctrl_handler_init(&cam->ctrls, 8);
+	cam->v4l2_dev.ctrl_handler = &cam->ctrls;
+	ret = cam->ctrls.error;
+	if (ret)
+		goto ctrls;
 	ret = v4l2_device_register(dev, &cam->v4l2_dev);
 	if (ret)
-		goto inputs;
+		goto ctrls;
 
 	q = &cam->queue;
 	q->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
@@ -1067,6 +1120,8 @@ pm:
 	vb2_queue_release(q);
 v4l2:
 	v4l2_device_unregister(&cam->v4l2_dev);
+ctrls:
+	v4l2_ctrl_handler_free(&cam->ctrls);
 inputs:
 	dcam_put_inputs(cam);
 	return ret;
@@ -1079,6 +1134,7 @@ static int dcam_remove(struct platform_device *pdev)
 	video_unregister_device(&cam->vdev);
 	v4l2_async_notifier_unregister(&cam->notifier);
 	v4l2_device_unregister(&cam->v4l2_dev);
+	v4l2_ctrl_handler_free(&cam->ctrls);
 	vb2_queue_release(&cam->queue);
 	device_init_wakeup(cam->dev, false);
 	pm_runtime_disable(cam->dev);
