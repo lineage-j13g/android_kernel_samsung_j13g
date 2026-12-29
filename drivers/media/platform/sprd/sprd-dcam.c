@@ -1089,9 +1089,15 @@ static int dcam_probe(struct platform_device *pdev)
 	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
 	q->min_buffers_needed = 2;
 	q->lock = &cam->lock;
-	ret = vb2_queue_init(q);
+	/* with an IOMMU, a buffer is in one piece here, however large */
+	ret = vb2_dma_contig_set_max_seg_size(dev, DMA_BIT_MASK(32));
 	if (ret)
 		goto v4l2;
+	ret = vb2_queue_init(q);
+	if (ret) {
+		vb2_dma_contig_clear_max_seg_size(dev);
+		goto v4l2;
+	}
 
 	pm_runtime_enable(dev);
 	device_init_wakeup(dev, true);
@@ -1118,6 +1124,7 @@ pm:
 	device_init_wakeup(dev, false);
 	pm_runtime_disable(dev);
 	vb2_queue_release(q);
+	vb2_dma_contig_clear_max_seg_size(dev);
 v4l2:
 	v4l2_device_unregister(&cam->v4l2_dev);
 ctrls:
@@ -1136,6 +1143,7 @@ static int dcam_remove(struct platform_device *pdev)
 	v4l2_device_unregister(&cam->v4l2_dev);
 	v4l2_ctrl_handler_free(&cam->ctrls);
 	vb2_queue_release(&cam->queue);
+	vb2_dma_contig_clear_max_seg_size(cam->dev);
 	device_init_wakeup(cam->dev, false);
 	pm_runtime_disable(cam->dev);
 	dcam_put_inputs(cam);

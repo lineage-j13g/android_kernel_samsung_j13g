@@ -417,6 +417,17 @@ config MTK_IOMMU_V1
 
 	  if unsure, say N here.
 
+config SPRD_SCX30G_IOMMU
+	bool "Spreadtrum SCX30G multimedia IOMMU"
+	depends on ARM && MMU && PM
+	depends on ARCH_SPRD || COMPILE_TEST
+	select ARM_DMA_USE_IOMMU
+	select IOMMU_API
+	help
+	  Lets the video codec and the cameras of the Spreadtrum SCX30G family
+	  (SC7727S) work with memory in pieces, so that less has to be set
+	  aside for them.
+
 config QCOM_IOMMU
 	# Note: iommu drivers cannot (yet?) be built as modules
 	bool "Qualcomm IOMMU Support"

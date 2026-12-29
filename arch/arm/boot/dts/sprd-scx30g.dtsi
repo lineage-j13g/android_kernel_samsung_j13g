@@ -281,6 +281,7 @@
 		sprd,syscon-aon-apb = <&aon_apb>;
 		sprd,syscon-mm-ahb = <&mm_ahb>;
 		power-domains = <&mm_power>;
+		iommus = <&mm_iommu>;
 		/* the sensors' clock */
 		#clock-cells = <0>;
 		status = "disabled";
@@ -292,6 +293,15 @@
 		interrupts = <GIC_SPI 43 IRQ_TYPE_LEVEL_HIGH>;
 		sprd,syscon-mm-ahb = <&mm_ahb>;
 		power-domains = <&mm_power>;
+		iommus = <&mm_iommu>;
+	};
+
+	/* the page table, then the control register */
+	mm_iommu: iommu@60f00000 {
+		compatible = "sprd,scx30g-mm-iommu";
+		reg = <0x60f00000 0x20000>, <0x60f20000 0x4>;
+		power-domains = <&mm_power>;
+		#iommu-cells = <0>;
 	};
 
 	/* only reachable while mm_power is on, so not a "syscon" */

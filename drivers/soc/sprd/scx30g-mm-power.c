@@ -88,7 +88,8 @@ static int scx30g_mm_power_on(struct generic_pm_domain *pd)
 		return ret;
 	}
 
-	/* the IOMMU passes everything through until someone sets it up */
+	/* with its clock on, the IOMMU passes everything through until
+	 * its driver sets it up */
 	scx30g_mm_update(mm->ahb + MM_AHB_EB, 0, MM_CKG_EB | MM_MMU_EB);
 	scx30g_mm_update(mm->ahb + MM_GEN_CKG_CFG, 0, MM_BUS_CKG_EN);
 	writel(MM_AHB_153M6, mm->clk + MM_AHB_CFG);

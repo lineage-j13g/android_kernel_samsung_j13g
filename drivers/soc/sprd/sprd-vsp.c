@@ -11,6 +11,7 @@
  */
 #include <linux/delay.h>
 #include <linux/dma-buf.h>
+#include <linux/dma-mapping.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
 #include <linux/list.h>
@@ -220,6 +221,19 @@ static long vsp_map_buffer(struct vsp_file *file,
 		ret = PTR_ERR(b->buf);
 		goto err_free;
 	}
+
+	/* the same buffers come again and again */
+	mutex_lock(&vsp->state);
+	list_for_each_entry(old, &file->buffers, list) {
+		if (old->buf != b->buf)
+			continue;
+		req.address = old->address;
+		req.size = old->size;
+		mutex_unlock(&vsp->state);
+		goto known;
+	}
+	mutex_unlock(&vsp->state);
+
 	b->attach = dma_buf_attach(b->buf, vsp->dev);
 	if (IS_ERR(b->attach)) {
 		ret = PTR_ERR(b->attach);
@@ -234,6 +248,9 @@ static long vsp_map_buffer(struct vsp_file *file,
 	next = sg_dma_address(b->sgt->sgl);
 	b->address = next;
 	for_each_sg(b->sgt->sgl, sg, b->sgt->nents, i) {
+		/* behind an IOMMU, the first entry can stand for all */
+		if (!sg_dma_len(sg))
+			break;
 		if (sg_dma_address(sg) != next) {
 			ret = -EINVAL;
 			goto err_unmap;
@@ -243,19 +260,6 @@ static long vsp_map_buffer(struct vsp_file *file,
 	b->size = next - b->address;
 
 	mutex_lock(&vsp->state);
-	list_for_each_entry(old, &file->buffers, list)
-		if (old->buf == b->buf)
-			break;
-	if (&old->list != &file->buffers) {	/* known already */
-		req.address = old->address;
-		req.size = old->size;
-		mutex_unlock(&vsp->state);
-		dma_buf_unmap_attachment(b->attach, b->sgt, DMA_BIDIRECTIONAL);
-		dma_buf_detach(b->buf, b->attach);
-		dma_buf_put(b->buf);
-		kfree(b);
-		return copy_to_user(arg, &req, sizeof(req)) ? -EFAULT : 0;
-	}
 	if (file->n_buffers == MAX_BUFFERS) {
 		mutex_unlock(&vsp->state);
 		ret = -ENOSPC;
@@ -268,6 +272,11 @@ static long vsp_map_buffer(struct vsp_file *file,
 	mutex_unlock(&vsp->state);
 	/* on a fault the buffer goes when the file is closed */
 	return copy_to_user(arg, &req, sizeof(req)) ? -EFAULT : 0;
+
+known:
+	if (copy_to_user(arg, &req, sizeof(req)))
+		ret = -EFAULT;
+	goto err_put;
 
 err_unmap:
 	dma_buf_unmap_attachment(b->attach, b->sgt, DMA_BIDIRECTIONAL);
@@ -468,6 +477,17 @@ static int vsp_probe(struct platform_device *pdev)
 	if (irq < 0)
 		return irq;
 	ret = devm_request_irq(dev, irq, vsp_interrupt, 0, "sprd-vsp", vsp);
+	if (ret)
+		return ret;
+
+	/* with an IOMMU, a buffer is in one piece for the codec, however large */
+	if (!dev->dma_parms) {
+		dev->dma_parms = devm_kzalloc(dev, sizeof(*dev->dma_parms),
+					      GFP_KERNEL);
+		if (!dev->dma_parms)
+			return -ENOMEM;
+	}
+	ret = dma_set_max_seg_size(dev, DMA_BIT_MASK(32));
 	if (ret)
 		return ret;
 
