@@ -259,9 +259,6 @@
 		interrupt-names = "gp", "gpmmu", "pp0", "ppmmu0", "pmu";
 		clocks = <&gpu_power GPU_CLK_BUS>, <&gpu_power GPU_CLK_CORE>;
 		clock-names = "bus", "core";
-		/* the vendor's speed under load; no voltage depends on it */
-		assigned-clocks = <&gpu_power GPU_CLK_CORE>;
-		assigned-clock-rates = <460800000>;
 		power-domains = <&gpu_power>;
 	};
 

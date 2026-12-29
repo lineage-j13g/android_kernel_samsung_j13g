@@ -8,7 +8,8 @@
  * without the power.
  *
  * Only sources from TDPLL are used.  The others come from the CPU's MPLL, whose
- * speed changes, or from CPLL, which belongs to the modem.
+ * speed changes, or from the modem's CPLL and WPLL, which stand still without
+ * it.  WPLL is the one behind the vendor's fastest setting, 460.8 MHz.
  *
  * From mali_platform.c (r4p1, sc8830) of the vendor 3.10 kernel.
  */
@@ -48,7 +49,6 @@ static const struct {
 	{ 153600000, 0, BIT(6) },
 	{ 256000000, 2, BIT(3) },
 	{ 384000000, 5, BIT(5) },
-	{ 460800000, 6, BIT(4) },
 };
 
 struct scx30g_gpu {
