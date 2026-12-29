@@ -331,6 +331,8 @@ static int lima_pdev_probe(struct platform_device *pdev)
 	pm_runtime_mark_last_busy(ldev->dev);
 	pm_runtime_set_autosuspend_delay(ldev->dev, 200);
 	pm_runtime_use_autosuspend(ldev->dev);
+	/* stays on until user space writes "auto" to power/control */
+	pm_runtime_forbid(ldev->dev);
 	pm_runtime_enable(ldev->dev);
 
 	/*
