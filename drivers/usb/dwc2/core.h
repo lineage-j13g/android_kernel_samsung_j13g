@@ -370,6 +370,10 @@ enum dwc2_ep0_state {
  *                      by the driver and are ignored in this
  *                      configuration value.
  * @uframe_sched:       True to enable the microframe scheduler
+ * @g_trdtim:           Turnaround time in PHY clocks for GUSBCFG in device
+ *                      mode, 0 for the usual one (9 with an 8 bit PHY, 5 with
+ *                      a 16 bit one).  Chips whose FIFO memory answers late
+ *                      need more, or answers to the host come too late.
  * @force_b_valid:      Report a valid B-session to the core at all times.
  *			For chips that do not route VBUS to the PHY: without
  *			it the core ignores the host.
@@ -459,6 +463,7 @@ struct dwc2_core_params {
 	bool uframe_sched;
 	bool external_id_pin_ctl;
 	bool force_b_valid;
+	u8 g_trdtim;
 
 	int power_down;
 #define DWC2_POWER_DOWN_PARAM_NONE		0

@@ -85,6 +85,11 @@ static void dwc2_set_sprd_scx30g_params(struct dwc2_hsotg *hsotg)
 	p->force_b_valid = true;
 	/* the vendor driver keeps to buffer DMA although the core has both */
 	p->g_dma_desc = false;
+	/* both as the vendor driver sets them for this core (2.93a) */
+	p->g_trdtim = hsotg->hw_params.hs_phy_type == GHWCFG2_HS_PHY_TYPE_UTMI &&
+		      hsotg->hw_params.utmi_phy_data_width ==
+		      GHWCFG4_UTMI_PHY_DATA_WIDTH_8 ? 9 : 6;
+	p->ahbcfg = GAHBCFG_HBSTLEN_INCR4 << GAHBCFG_HBSTLEN_SHIFT;
 	p->power_down = DWC2_POWER_DOWN_PARAM_NONE;
 	p->lpm = false;
 	p->lpm_clock_gating = false;

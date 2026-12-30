@@ -3258,7 +3258,8 @@ void dwc2_hsotg_core_init_disconnected(struct dwc2_hsotg *hsotg,
 		usbcfg |= GUSBCFG_PHYSEL;
 	} else {
 		/* set the PLL on, remove the HNP/SRP and set the PHY */
-		val = (hsotg->phyif == GUSBCFG_PHYIF8) ? 9 : 5;
+		val = hsotg->params.g_trdtim ?:
+			((hsotg->phyif == GUSBCFG_PHYIF8) ? 9 : 5);
 		usbcfg |= hsotg->phyif | GUSBCFG_TOUTCAL(7) |
 			(val << GUSBCFG_USBTRDTIM_SHIFT);
 	}
@@ -4290,7 +4291,8 @@ static void dwc2_hsotg_init(struct dwc2_hsotg *hsotg)
 		GUSBCFG_HNPCAP | GUSBCFG_USBTRDTIM_MASK);
 
 	/* set the PLL on, remove the HNP/SRP and set the PHY */
-	trdtim = (hsotg->phyif == GUSBCFG_PHYIF8) ? 9 : 5;
+	trdtim = hsotg->params.g_trdtim ?:
+		((hsotg->phyif == GUSBCFG_PHYIF8) ? 9 : 5);
 	usbcfg |= hsotg->phyif | GUSBCFG_TOUTCAL(7) |
 		(trdtim << GUSBCFG_USBTRDTIM_SHIFT);
 	dwc2_writel(hsotg, usbcfg, GUSBCFG);
